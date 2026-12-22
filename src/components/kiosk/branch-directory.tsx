@@ -51,7 +51,7 @@ export function BranchDirectory() {
       <ThemeSync />
       <KioskBackground />
 
-      <header className="relative z-20 mx-3 mt-3 flex items-center justify-between gap-3 rounded-[22px] border border-white/45 bg-white/90 px-3 py-2 shadow-[0_16px_40px_-24px_rgba(4,41,26,0.55)] backdrop-blur-xl sm:mx-6 sm:px-4 lg:mx-10">
+      <header className="relative z-20 mx-3 mt-3 flex items-center justify-between gap-3 rounded-[22px] border border-white/45 bg-white/95 px-3 py-2 shadow-[0_16px_40px_-24px_rgba(4,41,26,0.55)] sm:mx-6 sm:bg-white/90 sm:px-4 sm:backdrop-blur-xl lg:mx-10">
         <Logo variant="solid" locale={locale} size="sm" />
         <div className="flex items-center gap-1.5 sm:gap-2">
           <LanguageToggle tone="light" className="h-10 rounded-2xl" />
@@ -71,7 +71,7 @@ export function BranchDirectory() {
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: EASE_OUT }}
-          className="relative overflow-hidden rounded-[32px] border border-white/50 bg-white/[0.92] px-5 py-8 text-center shadow-[0_30px_80px_-32px_rgba(4,41,26,0.6)] backdrop-blur-xl sm:rounded-[36px] sm:px-10 sm:py-10"
+          className="relative overflow-hidden rounded-[32px] border border-white/50 bg-white/95 px-5 py-8 text-center shadow-[0_30px_80px_-32px_rgba(4,41,26,0.6)] sm:rounded-[36px] sm:bg-white/[0.92] sm:px-10 sm:py-10 sm:backdrop-blur-xl"
         >
           <span className="inline-flex items-center gap-2 rounded-full border border-gold-300/60 bg-gold-50 px-4 py-1.5 text-[11.5px] font-semibold tracking-[0.08em] text-gold-700 sm:text-[12.5px]">
             <Sparkles size={14} />

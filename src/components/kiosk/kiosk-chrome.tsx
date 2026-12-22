@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, Hourglass, MapPin, Sparkles, X } from 'lucide-react';
 import { useI18n } from '@/components/providers/i18n-provider';
 import { backdropVariants, dialogVariants, modalVariants, springSnappy, stagger } from '@/lib/motion';
+import { useLightMotion } from '@/lib/use-light-motion';
 import { cn } from '@/lib/utils';
 import type { PublicBranch } from './types';
 
@@ -14,25 +15,29 @@ export type KioskStep = 'welcome' | 'rating' | 'services' | 'comment' | 'thanks'
 /* ------------------------------------------------------------------ */
 
 export function KioskBackground() {
+  // على الموبايل نخلي الخلفية ثابتة: تحريك طبقات blur كبيرة باستمرار بيحمّل GPU ويعمل اهتزاز
+  const light = useLightMotion();
+  const loop = (transition: Record<string, unknown>) => (light ? undefined : transition);
+
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       {/* soft light bloom so the green gradient behind stays vivid but calm */}
       <div className="absolute inset-0 bg-[radial-gradient(70%_58%_at_50%_42%,rgba(255,255,255,0.24)_0%,rgba(255,255,255,0)_68%)]" />
       {/* aurora orbs */}
       <motion.div
-        className="absolute -start-32 -top-32 h-[520px] w-[520px] rounded-full bg-white/15 blur-[120px]"
-        animate={{ x: [0, 60, 0], y: [0, 40, 0], scale: [1, 1.12, 1] }}
-        transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute -start-32 -top-32 h-[520px] w-[520px] rounded-full bg-white/15 blur-[72px] sm:blur-[120px]"
+        animate={light ? undefined : { x: [0, 60, 0], y: [0, 40, 0], scale: [1, 1.12, 1] }}
+        transition={loop({ duration: 16, repeat: Infinity, ease: 'easeInOut' })}
       />
       <motion.div
-        className="absolute -bottom-40 -end-24 h-[560px] w-[560px] rounded-full bg-[#a8f0c6]/30 blur-[130px]"
-        animate={{ x: [0, -50, 0], y: [0, -36, 0], scale: [1, 1.15, 1] }}
-        transition={{ duration: 19, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute -bottom-40 -end-24 h-[560px] w-[560px] rounded-full bg-[#a8f0c6]/30 blur-[78px] sm:blur-[130px]"
+        animate={light ? undefined : { x: [0, -50, 0], y: [0, -36, 0], scale: [1, 1.15, 1] }}
+        transition={loop({ duration: 19, repeat: Infinity, ease: 'easeInOut' })}
       />
       <motion.div
-        className="absolute start-1/2 top-1/3 h-[420px] w-[420px] -translate-x-1/2 rounded-full bg-white/15 blur-[110px] rtl:translate-x-1/2"
-        animate={{ opacity: [0.55, 0.95, 0.55], scale: [0.95, 1.08, 0.95] }}
-        transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute start-1/2 top-1/3 h-[420px] w-[420px] -translate-x-1/2 rounded-full bg-white/15 blur-[68px] rtl:translate-x-1/2 sm:blur-[110px]"
+        animate={light ? undefined : { opacity: [0.55, 0.95, 0.55], scale: [0.95, 1.08, 0.95] }}
+        transition={loop({ duration: 12, repeat: Infinity, ease: 'easeInOut' })}
       />
       {/* dot grid */}
       <div
@@ -48,8 +53,8 @@ export function KioskBackground() {
       <motion.svg
         className="absolute start-1/2 top-1/2 h-[860px] w-[860px] -translate-x-1/2 -translate-y-1/2 rtl:translate-x-1/2"
         viewBox="0 0 860 860"
-        animate={{ rotate: 360 }}
-        transition={{ duration: 180, repeat: Infinity, ease: 'linear' }}
+        animate={light ? undefined : { rotate: 360 }}
+        transition={loop({ duration: 180, repeat: Infinity, ease: 'linear' })}
       >
         <circle cx="430" cy="430" r="428" stroke="#f6dd98" strokeOpacity="0.3" strokeWidth="1" fill="none" strokeDasharray="2 12" />
         <circle cx="430" cy="430" r="336" stroke="#ffffff" strokeOpacity="0.14" strokeWidth="1" fill="none" />
@@ -67,8 +72,8 @@ export function KioskBackground() {
           key={i}
           className="absolute h-1.5 w-1.5 rounded-full bg-white/70"
           style={{ left: p.left, top: p.top }}
-          animate={{ y: [0, -26, 0], opacity: [0.15, 0.7, 0.15], scale: [0.8, 1.25, 0.8] }}
-          transition={{ duration: p.dur, repeat: Infinity, ease: 'easeInOut', delay: p.delay }}
+          animate={light ? undefined : { y: [0, -26, 0], opacity: [0.15, 0.7, 0.15], scale: [0.8, 1.25, 0.8] }}
+          transition={loop({ duration: p.dur, repeat: Infinity, ease: 'easeInOut', delay: p.delay })}
         />
       ))}
       {/* film grain */}
@@ -379,23 +384,25 @@ export function SuccessBurst() {
 
 export function KioskBoot({ label }: { label: string }) {
   const { t } = useI18n();
+  const light = useLightMotion();
+  const loop = (transition: Record<string, unknown>) => (light ? undefined : transition);
   return (
     <div className="relative z-10 flex flex-1 items-center justify-center px-4">
-      <div className="flex w-full max-w-[420px] flex-col items-center gap-6 rounded-[36px] border border-white/45 bg-white/90 px-6 py-10 text-center shadow-[0_30px_80px_-30px_rgba(4,41,26,0.55)] backdrop-blur-xl">
+      <div className="flex w-full max-w-[420px] flex-col items-center gap-6 rounded-[36px] border border-white/45 bg-white/90 px-6 py-10 text-center shadow-[0_30px_80px_-30px_rgba(4,41,26,0.55)] sm:backdrop-blur-xl">
         <div className="relative flex h-32 w-32 items-center justify-center">
           <motion.span
             className="absolute inset-0 rounded-[40px] border border-gold-400/50"
-            animate={{ scale: [1, 1.38], opacity: [0.7, 0] }}
-            transition={{ duration: 2.2, repeat: Infinity, ease: 'easeOut' }}
+            animate={light ? undefined : { scale: [1, 1.38], opacity: [0.7, 0] }}
+            transition={loop({ duration: 2.2, repeat: Infinity, ease: 'easeOut' })}
           />
           <motion.span
             className="absolute inset-0 rounded-[40px] border border-gold-400/40"
-            animate={{ scale: [1, 1.38], opacity: [0.7, 0] }}
-            transition={{ duration: 2.2, repeat: Infinity, ease: 'easeOut', delay: 1.1 }}
+            animate={light ? undefined : { scale: [1, 1.38], opacity: [0.7, 0] }}
+            transition={loop({ duration: 2.2, repeat: Infinity, ease: 'easeOut', delay: 1.1 })}
           />
           <motion.div
-            animate={{ scale: [1, 1.04, 1] }}
-            transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+            animate={light ? undefined : { scale: [1, 1.04, 1] }}
+            transition={loop({ duration: 2.2, repeat: Infinity, ease: 'easeInOut' })}
             className="relative flex h-[92px] w-[124px] items-center justify-center overflow-hidden rounded-[26px] bg-white p-2 shadow-float ring-1 ring-gold-300/55"
           >
             <img src="/logo.jpg" alt="" draggable={false} className="h-full w-full object-contain" />
@@ -413,8 +420,8 @@ export function KioskBoot({ label }: { label: string }) {
             <motion.span
               key={i}
               className="h-1.5 w-1.5 rounded-full bg-gold-400"
-              animate={{ opacity: [0.25, 1, 0.25], y: [0, -4, 0] }}
-              transition={{ duration: 1.1, repeat: Infinity, delay: i * 0.18 }}
+              animate={light ? undefined : { opacity: [0.25, 1, 0.25], y: [0, -4, 0] }}
+              transition={loop({ duration: 1.1, repeat: Infinity, delay: i * 0.18 })}
             />
           ))}
         </div>

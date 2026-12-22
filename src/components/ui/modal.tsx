@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useI18n } from '@/components/providers/i18n-provider';
 import { backdropVariants, modalVariants } from '@/lib/motion';
@@ -17,6 +17,12 @@ const SIZES = {
 
 const MODAL_Z_INDEX = 400;
 const CLOSED_MODAL_Z_INDEX = 0; // أقل من body (z-index: 1 في globals.css)
+
+// أنيميشن خفيف للموبايل (وبالنسبة للي يفضّلوا تقليل الحركة): أوپاسيتي بس من غير تحريك أو spring
+const SIMPLE_VARIANTS = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.14, ease: 'linear' as const } },
+};
 
 export interface ModalProps {
   open: boolean;
@@ -52,12 +58,19 @@ function lockBodyScroll(): () => void {
 
 export function Modal({ open, onClose, title, subtitle, icon, children, footer, size = 'md', bodyClassName }: ModalProps) {
   const { t } = useI18n();
-  const [mounted, setMounted] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+  const [viewport, setViewport] = useState({ mounted: false, isMobile: false });
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 9)}`);
 
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const sync = () => setViewport({ mounted: true, isMobile: mq.matches });
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -103,13 +116,16 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
     };
   }, [open]);
 
-  if (!mounted || !open) return null;
+  if (!viewport.mounted || !open) return null;
+
+  const compactMotion = viewport.isMobile || !!prefersReducedMotion;
+  const enterVariants = compactMotion ? SIMPLE_VARIANTS : undefined;
 
   // لما open يبقى false المودل بيتشال من الـ DOM فورًا، فمفيش أي div فاضي يغطي الصفحة
   return createPortal(
     <motion.div
       key="modal-root"
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       style={{
         zIndex: open ? MODAL_Z_INDEX : CLOSED_MODAL_Z_INDEX,
@@ -118,11 +134,11 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
       className="fixed inset-0 flex items-end justify-center overflow-y-auto sm:items-center sm:p-6"
     >
       <motion.div
-        variants={backdropVariants}
+        variants={enterVariants ?? backdropVariants}
         initial="hidden"
         animate="show"
         onClick={onClose}
-        className="fixed inset-0 bg-brand-950/50 backdrop-blur-md"
+        className={cn('fixed inset-0 bg-brand-950/50', !compactMotion && 'backdrop-blur-md')}
         aria-hidden
       />
       <motion.div
@@ -131,11 +147,11 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId.current : undefined}
-        variants={modalVariants}
+        variants={enterVariants ?? modalVariants}
         initial="hidden"
         animate="show"
         className={cn(
-          'relative z-10 my-auto flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-[28px] border border-line bg-surface shadow-float outline-none sm:rounded-[28px]',
+          'relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-[28px] border border-line bg-surface shadow-float outline-none sm:my-auto sm:rounded-[28px]',
           SIZES[size],
         )}
       >

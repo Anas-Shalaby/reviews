@@ -48,6 +48,7 @@ import {
 import type { KioskConfig, PublicBranch } from './types';
 import { ApiClientError, apiRequest } from '@/lib/client-api';
 import { EASE_OUT, kioskStep, springBouncy, springSnappy, springSoft, stagger } from '@/lib/motion';
+import { useLightMotion } from '@/lib/use-light-motion';
 import { KIOSK_SUGGESTIONS, RATING_COLORS } from '@/lib/tags';
 import { SERVICE_KEYS, type ServiceKey, type TagKey } from '@/lib/types';
 import { cn, createToken, formatNumber } from '@/lib/utils';
@@ -68,7 +69,14 @@ type Phase = 'loading' | 'ready' | 'error' | 'missing';
 
 /** Frosted white card that keeps content legible on the green gradient background. */
 const KIOSK_PANEL =
-  'rounded-[32px] border border-white/50 bg-white/[0.92] shadow-[0_30px_80px_-32px_rgba(4,41,26,0.6)] backdrop-blur-xl sm:rounded-[36px]';
+  'rounded-[32px] border border-white/50 bg-white/95 shadow-[0_30px_80px_-32px_rgba(4,41,26,0.6)] sm:rounded-[36px] sm:bg-white/[0.92] sm:backdrop-blur-xl';
+
+/** على الموبايل: أوپاسيتي بس من غير تحريك y/scale علشان الصفحة ما تهتزمش */
+const LIGHT_STEP_VARIANTS = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.16 } },
+  exit: { opacity: 0, transition: { duration: 0.12 } },
+};
 
 function stepNumber(step: KioskStep): number {
   return JOURNEY.indexOf(step as (typeof JOURNEY)[number]);
@@ -128,6 +136,7 @@ function GoldCta({
   className?: string;
   shine?: boolean;
 }) {
+  const light = useLightMotion();
   return (
     <motion.button
       type={type}
@@ -141,7 +150,7 @@ function GoldCta({
         className,
       )}
     >
-      {shine ? (
+      {shine && !light ? (
         <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[22px]">
           <motion.span
             className="absolute inset-y-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent"
@@ -194,6 +203,7 @@ function StartCta({
   sublabel: string;
   icon: React.ReactNode;
 }) {
+  const light = useLightMotion();
   return (
     <motion.button
       type="button"
@@ -212,14 +222,16 @@ function StartCta({
       <span aria-hidden className="absolute inset-0 bg-gradient-to-r from-[#06281a]/[0.92] via-[#0e7a44]/70 to-[#06281a]/[0.92]" />
       <span aria-hidden className="absolute inset-0 bg-gradient-to-b from-white/20 via-transparent to-black/25" />
       {/* moving shine */}
-      <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[24px]">
-        <motion.span
-          className="absolute inset-y-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/35 to-transparent"
-          initial={{ x: '-180%' }}
-          animate={{ x: '420%' }}
-          transition={{ duration: 2.8, repeat: Infinity, repeatDelay: 1.4, ease: 'easeInOut' }}
-        />
-      </span>
+      {!light ? (
+        <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[24px]">
+          <motion.span
+            className="absolute inset-y-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/35 to-transparent"
+            initial={{ x: '-180%' }}
+            animate={{ x: '420%' }}
+            transition={{ duration: 2.8, repeat: Infinity, repeatDelay: 1.4, ease: 'easeInOut' }}
+          />
+        </span>
+      ) : null}
       <span className="relative flex flex-col items-center leading-tight text-white">
         <span className="text-[21px] font-extrabold tracking-tight drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)] sm:text-[27px]">
           {label}
@@ -251,7 +263,7 @@ function CenterNotice({
       initial={{ opacity: 0, y: 18, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={springSoft}
-      className="relative z-10 m-auto w-full max-w-[440px] rounded-[32px] border border-line bg-surface/90 p-8 text-center shadow-card backdrop-blur-xl"
+      className="relative z-10 m-auto w-full max-w-[440px] rounded-[32px] border border-line bg-surface p-8 text-center shadow-card sm:bg-surface/90 sm:backdrop-blur-xl"
     >
       <div className="mx-auto grid h-16 w-16 place-items-center rounded-[22px] bg-gold-100 text-gold-700 ring-1 ring-gold-300/50">{icon}</div>
       <h2 className="mt-5 text-[20px] font-bold leading-relaxed text-ink">{title}</h2>
@@ -520,6 +532,7 @@ function ServiceCard({
 export function KioskExperience({ initialBranchCode }: { initialBranchCode?: string | null }) {
   const { t, locale, dir, isRTL } = useI18n();
   const toast = useToast();
+  const light = useLightMotion();
 
   /** When a branch link (`/b/CODE` or `/kiosk?branch=CODE`) is used, the branch is fixed. */
   const fixedBranchCode = (initialBranchCode ?? '').trim();
@@ -879,7 +892,7 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
       ) : (
         <>
           {/* ----------------------------- Header ----------------------------- */}
-          <header className="relative z-20 mx-3 mt-3 flex items-center justify-between gap-3 rounded-[22px] border border-white/45 bg-white/90 px-3 py-2 shadow-[0_16px_40px_-24px_rgba(4,41,26,0.55)] backdrop-blur-xl sm:mx-6 sm:px-4 lg:mx-10">
+          <header className="relative z-20 mx-3 mt-3 flex items-center justify-between gap-3 rounded-[22px] border border-white/45 bg-white/95 px-3 py-2 shadow-[0_16px_40px_-24px_rgba(4,41,26,0.55)] sm:mx-6 sm:bg-white/90 sm:px-4 sm:backdrop-blur-xl lg:mx-10">
             <div className="flex min-w-0 items-center gap-3">
               <Logo variant="solid" locale={locale} size="sm" />
             </div>
@@ -969,7 +982,7 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
                 {step === 'welcome' ? (
                   <motion.section
                     key="welcome"
-                    variants={kioskStep}
+                    variants={light ? LIGHT_STEP_VARIANTS : kioskStep}
                     initial="hidden"
                     animate="show"
                     exit="exit"
@@ -1060,7 +1073,7 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
                 {step === 'rating' ? (
                   <motion.section
                     key="rating"
-                    variants={kioskStep}
+                    variants={light ? LIGHT_STEP_VARIANTS : kioskStep}
                     initial="hidden"
                     animate="show"
                     exit="exit"
@@ -1123,7 +1136,7 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
                 {step === 'services' ? (
                   <motion.section
                     key="services"
-                    variants={kioskStep}
+                    variants={light ? LIGHT_STEP_VARIANTS : kioskStep}
                     initial="hidden"
                     animate="show"
                     exit="exit"
@@ -1224,7 +1237,7 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
                 {step === 'comment' ? (
                   <motion.section
                     key="comment"
-                    variants={kioskStep}
+                    variants={light ? LIGHT_STEP_VARIANTS : kioskStep}
                     initial="hidden"
                     animate="show"
                     exit="exit"
@@ -1244,7 +1257,7 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
                       </p>
                     </div>
 
-                    <div className="mt-5 rounded-[28px] border border-line bg-surface/80 p-1.5 shadow-soft backdrop-blur-xl sm:mt-6">
+                    <div className="mt-5 rounded-[28px] border border-line bg-surface p-1.5 shadow-soft sm:mt-6 sm:bg-surface/80 sm:backdrop-blur-xl">
                       <div className="rounded-[23px] bg-surface">
                         <Textarea
                           label={t.feedback.commentLabel}
@@ -1406,7 +1419,7 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
                 {step === 'thanks' ? (
                   <motion.section
                     key="thanks"
-                    variants={kioskStep}
+                    variants={light ? LIGHT_STEP_VARIANTS : kioskStep}
                     initial="hidden"
                     animate="show"
                     exit="exit"
@@ -1414,24 +1427,26 @@ export function KioskExperience({ initialBranchCode }: { initialBranchCode?: str
                   >
                     <div className="relative mx-auto flex h-[172px] w-[172px] items-center justify-center">
                       <SuccessBurst />
-                      {[0, 0.75].map((delay) => (
-                        <motion.span
-                          key={delay}
-                          className="absolute h-[112px] w-[112px] rounded-[36px] border border-gold-300/45"
-                          animate={{ scale: [1, 1.55], opacity: [0.75, 0] }}
-                          transition={{ duration: 2.4, repeat: Infinity, ease: 'easeOut', delay }}
-                          aria-hidden
-                        />
-                      ))}
+                      {!light
+                        ? [0, 0.75].map((delay) => (
+                            <motion.span
+                              key={delay}
+                              className="absolute h-[112px] w-[112px] rounded-[36px] border border-gold-300/45"
+                              animate={{ scale: [1, 1.55], opacity: [0.75, 0] }}
+                              transition={{ duration: 2.4, repeat: Infinity, ease: 'easeOut', delay }}
+                              aria-hidden
+                            />
+                          ))
+                        : null}
                       <motion.div
-                        initial={{ scale: 0.2, rotate: -24, opacity: 0 }}
+                        initial={light ? false : { scale: 0.2, rotate: -24, opacity: 0 }}
                         animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                        transition={{ type: 'spring', stiffness: 220, damping: 15, delay: 0.1 }}
+                        transition={light ? { duration: 0.16 } : { type: 'spring', stiffness: 220, damping: 15, delay: 0.1 }}
                         className="relative grid h-[112px] w-[112px] place-items-center rounded-[36px] bg-gradient-to-br from-gold-200 via-gold-300 to-gold-500 text-brand-950 shadow-[0_30px_60px_-20px_rgba(217,180,90,0.85),inset_0_2px_0_rgba(255,255,255,0.55)]"
                       >
                         <motion.span
-                          animate={{ scale: [1, 1.14, 1] }}
-                          transition={{ duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
+                          animate={light ? undefined : { scale: [1, 1.14, 1] }}
+                          transition={light ? undefined : { duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
                           className="flex drop-shadow-[0_8px_14px_rgba(135,90,41,0.45)]"
                         >
                           <Heart size={54} fill="currentColor" strokeWidth={0} />
