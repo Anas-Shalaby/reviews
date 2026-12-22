@@ -1,9 +1,9 @@
-import type Database from 'better-sqlite3';
-import type { Branch } from './types';
+import type Database from "better-sqlite3";
+import type { Branch } from "./types";
 
 export const BRANCH_CODE_RE = /^[A-Z]{3,6}$/;
 export const PHONE_RE = /^[0-9+\-\s()]{6,20}$/;
-
+export const runtime = "nodejs";
 interface BranchRow {
   id: number;
   code: string;
@@ -36,7 +36,12 @@ export function mapBranch(r: BranchRow): Branch {
   };
 }
 
-export function getBranchById(db: Database.Database, id: number): Branch | null {
-  const row = db.prepare('SELECT * FROM branches WHERE id = ?').get(id) as BranchRow | undefined;
+export function getBranchById(
+  db: Database.Database,
+  id: number,
+): Branch | null {
+  const row = db.prepare("SELECT * FROM branches WHERE id = ?").get(id) as
+    | BranchRow
+    | undefined;
   return row ? mapBranch(row) : null;
 }

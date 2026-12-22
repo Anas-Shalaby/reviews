@@ -1,6 +1,6 @@
-import { getDb } from './db';
-import type { Role, TeamMember } from './types';
-
+import { getDb } from "./db";
+import type { Role, TeamMember } from "./types";
+export const runtime = "nodejs";
 export interface UserRow {
   id: number;
   name: string;
@@ -26,7 +26,7 @@ export function mapUser(r: UserRow): TeamMember {
 export function listUsers(db = getDb()): TeamMember[] {
   const rows = db
     .prepare(
-      'SELECT id, name, email, role, is_active AS isActive, created_at AS createdAt, last_login AS lastLogin FROM users ORDER BY id ASC',
+      "SELECT id, name, email, role, is_active AS isActive, created_at AS createdAt, last_login AS lastLogin FROM users ORDER BY id ASC",
     )
     .all() as UserRow[];
   return rows.map(mapUser);

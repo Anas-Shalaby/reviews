@@ -1,5 +1,5 @@
-import type Database from 'better-sqlite3';
-import { getDb } from './db';
+import type Database from "better-sqlite3";
+import { getDb } from "./db";
 import {
   addDays,
   dateKey,
@@ -10,8 +10,8 @@ import {
   todayKey,
   tzParts,
   type ResolvedRange,
-} from './dates';
-import { SERVICE_KEYS } from './types';
+} from "./dates";
+import { SERVICE_KEYS } from "./types";
 import type {
   AnalyticsData,
   BranchAnalytics,
@@ -21,8 +21,8 @@ import type {
   ServiceKey,
   TagKey,
   TrendPoint,
-} from './types';
-
+} from "./types";
+export const runtime = "nodejs";
 export interface FeedbackRow {
   id: number;
   branch_id: number;
@@ -50,7 +50,7 @@ export function parseTags(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
     const v = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
   } catch {
     return [];
   }
@@ -66,7 +66,12 @@ function deltaPct(value: number, prev: number): number | null {
   return r1(((value - prev) / prev) * 100);
 }
 
-function fetchRows(db: Database.Database, fromIso: string, toIso: string, branchId?: number | null): FeedbackRow[] {
+function fetchRows(
+  db: Database.Database,
+  fromIso: string,
+  toIso: string,
+  branchId?: number | null,
+): FeedbackRow[] {
   if (branchId) {
     return db
       .prepare(
@@ -83,31 +88,60 @@ function fetchRows(db: Database.Database, fromIso: string, toIso: string, branch
     .all(fromIso, toIso) as FeedbackRow[];
 }
 
-function slotOfHour(h: number): 'morning' | 'afternoon' | 'evening' {
-  if (h < 12) return 'morning';
-  if (h < 17) return 'afternoon';
-  return 'evening';
+function slotOfHour(h: number): "morning" | "afternoon" | "evening" {
+  if (h < 12) return "morning";
+  if (h < 17) return "afternoon";
+  return "evening";
 }
 
-export function resolveRangeMeta(value: string | null | undefined, from?: string | null, to?: string | null): RangeMeta {
+export function resolveRangeMeta(
+  value: string | null | undefined,
+  from?: string | null,
+  to?: string | null,
+): RangeMeta {
   const r = resolveRange(value, from, to);
   return { ...r, value: r.value };
 }
 
 export function computeAnalytics(
   db: Database.Database,
-  opts: { range?: string | null; from?: string | null; to?: string | null; branchId?: number | null },
+  opts: {
+    range?: string | null;
+    from?: string | null;
+    to?: string | null;
+    branchId?: number | null;
+  },
 ): AnalyticsData {
   const range = resolveRange(opts.range, opts.from, opts.to);
   const branchId = opts.branchId && opts.branchId > 0 ? opts.branchId : null;
 
-  const rows = fetchRows(db, startOfDay(range.from).toISOString(), endOfDay(range.to).toISOString(), branchId);
-  const prevRows = fetchRows(db, startOfDay(range.prevFrom).toISOString(), endOfDay(range.prevTo).toISOString(), branchId);
+  const rows = fetchRows(
+    db,
+    startOfDay(range.from).toISOString(),
+    endOfDay(range.to).toISOString(),
+    branchId,
+  );
+  const prevRows = fetchRows(
+    db,
+    startOfDay(range.prevFrom).toISOString(),
+    endOfDay(range.prevTo).toISOString(),
+    branchId,
+  );
 
   const today = todayKey();
-  const todayRows = fetchRows(db, startOfDay(today).toISOString(), endOfDay(today).toISOString(), branchId);
+  const todayRows = fetchRows(
+    db,
+    startOfDay(today).toISOString(),
+    endOfDay(today).toISOString(),
+    branchId,
+  );
   const yesterday = addDays(today, -1);
-  const yesterdayRows = fetchRows(db, startOfDay(yesterday).toISOString(), endOfDay(yesterday).toISOString(), branchId);
+  const yesterdayRows = fetchRows(
+    db,
+    startOfDay(yesterday).toISOString(),
+    endOfDay(yesterday).toISOString(),
+    branchId,
+  );
 
   // ---------- KPIs ----------
   const total = rows.length;
@@ -115,8 +149,12 @@ export function computeAnalytics(
   const prevAvg = mean(prevRows.map((r) => r.overall));
   const positiveCount = rows.filter((r) => r.overall >= 4).length;
   const negativeCount = rows.filter((r) => r.overall <= 2).length;
-  const prevPositive = prevRows.length ? (prevRows.filter((r) => r.overall >= 4).length / prevRows.length) * 100 : null;
-  const prevNegative = prevRows.length ? (prevRows.filter((r) => r.overall <= 2).length / prevRows.length) * 100 : null;
+  const prevPositive = prevRows.length
+    ? (prevRows.filter((r) => r.overall >= 4).length / prevRows.length) * 100
+    : null;
+  const prevNegative = prevRows.length
+    ? (prevRows.filter((r) => r.overall <= 2).length / prevRows.length) * 100
+    : null;
   const positivePct = total ? (positiveCount / total) * 100 : 0;
   const negativePct = total ? (negativeCount / total) * 100 : 0;
 
@@ -138,11 +176,14 @@ export function computeAnalytics(
 
   const fromIso = startOfDay(range.from).toISOString();
   const toIso = endOfDay(range.to).toISOString();
-  const newInRange = allBranches.filter((b) => b.createdAt >= fromIso && b.createdAt <= toIso).length;
+  const newInRange = allBranches.filter(
+    (b) => b.createdAt >= fromIso && b.createdAt <= toIso,
+  ).length;
 
   // ---------- Trend / volume ----------
   const dayAgg = new Map<string, { sum: number; count: number; pos: number }>();
-  for (const d of eachDay(range.from, range.to)) dayAgg.set(d, { sum: 0, count: 0, pos: 0 });
+  for (const d of eachDay(range.from, range.to))
+    dayAgg.set(d, { sum: 0, count: 0, pos: 0 });
   for (const row of rows) {
     const key = dateKey(row.created_at);
     const agg = dayAgg.get(key);
@@ -176,7 +217,9 @@ export function computeAnalytics(
   }));
 
   // ---------- Branch analytics ----------
-  const visibleBranches = branchId ? allBranches.filter((b) => b.id === branchId) : allBranches;
+  const visibleBranches = branchId
+    ? allBranches.filter((b) => b.id === branchId)
+    : allBranches;
   const byBranch = new Map<number, FeedbackRow[]>();
   for (const row of rows) {
     const list = byBranch.get(row.branch_id);
@@ -197,7 +240,8 @@ export function computeAnalytics(
     const bAvg = mean(bRows.map((r) => r.overall));
     const bPrevAvg = mean(bPrev.map((r) => r.overall));
     const bServices = {} as Record<ServiceKey, number | null>;
-    for (const key of SERVICE_KEYS) bServices[key] = mean(bRows.map((r) => r[key]));
+    for (const key of SERVICE_KEYS)
+      bServices[key] = mean(bRows.map((r) => r[key]));
 
     const daySums = new Map<string, { sum: number; count: number }>();
     for (const row of bRows) {
@@ -223,8 +267,12 @@ export function computeAnalytics(
       avg: bAvg,
       count: bRows.length,
       prevCount: bPrev.length,
-      positive: bRows.length ? r1((bRows.filter((r) => r.overall >= 4).length / bRows.length) * 100) : null,
-      negative: bRows.length ? r1((bRows.filter((r) => r.overall <= 2).length / bRows.length) * 100) : null,
+      positive: bRows.length
+        ? r1((bRows.filter((r) => r.overall >= 4).length / bRows.length) * 100)
+        : null,
+      negative: bRows.length
+        ? r1((bRows.filter((r) => r.overall <= 2).length / bRows.length) * 100)
+        : null,
       avgDelta: bAvg != null && bPrevAvg != null ? r2(bAvg - bPrevAvg) : null,
       services: bServices,
       spark,
@@ -250,27 +298,47 @@ export function computeAnalytics(
   const monthKeys: string[] = [];
   for (let i = 5; i >= 0; i--) {
     const d = new Date(Date.UTC(nowParts.y, nowParts.m - 1 - i, 1));
-    monthKeys.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+    monthKeys.push(
+      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
+    );
   }
-  const monthlyFromIso = startOfDay(monthKeys[0] + '-01').toISOString();
-  const monthlyRows = fetchRows(db, monthlyFromIso, endOfDay(today).toISOString(), branchId);
+  const monthlyFromIso = startOfDay(monthKeys[0] + "-01").toISOString();
+  const monthlyRows = fetchRows(
+    db,
+    monthlyFromIso,
+    endOfDay(today).toISOString(),
+    branchId,
+  );
   const monthly = monthKeys.map((m) => {
-    const mRows = monthlyRows.filter((r) => dateKey(r.created_at).slice(0, 7) === m);
+    const mRows = monthlyRows.filter(
+      (r) => dateKey(r.created_at).slice(0, 7) === m,
+    );
     return {
       month: m,
-      avg: mean(mRows.map((r) => r.overall)) != null ? r2(mean(mRows.map((r) => r.overall)) as number) : null,
+      avg:
+        mean(mRows.map((r) => r.overall)) != null
+          ? r2(mean(mRows.map((r) => r.overall)) as number)
+          : null,
       count: mRows.length,
-      positive: mRows.length ? Math.round((mRows.filter((r) => r.overall >= 4).length / mRows.length) * 100) : null,
+      positive: mRows.length
+        ? Math.round(
+            (mRows.filter((r) => r.overall >= 4).length / mRows.length) * 100,
+          )
+        : null,
     };
   });
 
   // ---------- Weekday & time slots ----------
   const wdAgg = Array.from({ length: 7 }, () => ({ sum: 0, count: 0 }));
-  const slotAgg: Record<'morning' | 'afternoon' | 'evening', number> = { morning: 0, afternoon: 0, evening: 0 };
+  const slotAgg: Record<"morning" | "afternoon" | "evening", number> = {
+    morning: 0,
+    afternoon: 0,
+    evening: 0,
+  };
   const heatAgg = new Map<string, number>();
   for (const row of rows) {
     const key = dateKey(row.created_at);
-    const wd = new Date(key + 'T12:00:00Z').getUTCDay();
+    const wd = new Date(key + "T12:00:00Z").getUTCDay();
     wdAgg[wd].sum += row.overall;
     wdAgg[wd].count += 1;
     const slot = slotOfHour(tzParts(new Date(row.created_at)).h);
@@ -278,19 +346,33 @@ export function computeAnalytics(
     const hk = `${wd}:${slot}`;
     heatAgg.set(hk, (heatAgg.get(hk) ?? 0) + 1);
   }
-  const weekday = wdAgg.map((a, i) => ({ weekday: i, count: a.count, avg: a.count ? r2(a.sum / a.count) : null }));
-  const timeSlots = (['morning', 'afternoon', 'evening'] as const).map((slot) => ({ slot, count: slotAgg[slot] }));
-  const weekHeatmap: AnalyticsData['weekHeatmap'] = [];
+  const weekday = wdAgg.map((a, i) => ({
+    weekday: i,
+    count: a.count,
+    avg: a.count ? r2(a.sum / a.count) : null,
+  }));
+  const timeSlots = (["morning", "afternoon", "evening"] as const).map(
+    (slot) => ({ slot, count: slotAgg[slot] }),
+  );
+  const weekHeatmap: AnalyticsData["weekHeatmap"] = [];
   for (let wd = 0; wd < 7; wd++) {
-    for (const slot of ['morning', 'afternoon', 'evening'] as const) {
-      weekHeatmap.push({ weekday: wd, slot, count: heatAgg.get(`${wd}:${slot}`) ?? 0 });
+    for (const slot of ["morning", "afternoon", "evening"] as const) {
+      weekHeatmap.push({
+        weekday: wd,
+        slot,
+        count: heatAgg.get(`${wd}:${slot}`) ?? 0,
+      });
     }
   }
 
   return {
     range: { ...range, value: range.value },
     kpis: {
-      total: { value: total, prev: prevRows.length, delta: deltaPct(total, prevRows.length) },
+      total: {
+        value: total,
+        prev: prevRows.length,
+        delta: deltaPct(total, prevRows.length),
+      },
       avg: {
         value: avg != null ? r2(avg) : 0,
         prev: prevAvg != null ? r2(prevAvg) : 0,
@@ -306,7 +388,11 @@ export function computeAnalytics(
         prev: prevNegative != null ? r1(prevNegative) : 0,
         delta: prevNegative != null ? r1(negativePct - prevNegative) : null,
       },
-      today: { value: todayRows.length, prev: yesterdayRows.length, delta: deltaPct(todayRows.length, yesterdayRows.length) },
+      today: {
+        value: todayRows.length,
+        prev: yesterdayRows.length,
+        delta: deltaPct(todayRows.length, yesterdayRows.length),
+      },
       activeBranches: {
         value: allBranches.filter((b) => b.isActive).length,
         total: allBranches.length,
@@ -330,40 +416,80 @@ export function computeAnalytics(
 // Settings
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_SETTINGS: KioskSettings = { inactivitySeconds: 45, thankYouSeconds: 8 };
+export const DEFAULT_SETTINGS: KioskSettings = {
+  inactivitySeconds: 45,
+  thankYouSeconds: 8,
+};
 
-export function getKioskSettings(db: Database.Database = getDb()): KioskSettings {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+export function getKioskSettings(
+  db: Database.Database = getDb(),
+): KioskSettings {
+  const rows = db.prepare("SELECT key, value FROM settings").all() as {
+    key: string;
+    value: string;
+  }[];
   const map = new Map(rows.map((r) => [r.key, r.value]));
-  const clampNum = (v: string | undefined, fallback: number, lo: number, hi: number) => {
+  const clampNum = (
+    v: string | undefined,
+    fallback: number,
+    lo: number,
+    hi: number,
+  ) => {
     const n = Number(v);
-    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback;
+    return Number.isFinite(n)
+      ? Math.min(hi, Math.max(lo, Math.round(n)))
+      : fallback;
   };
   return {
-    inactivitySeconds: clampNum(map.get('kiosk_inactivity_seconds'), DEFAULT_SETTINGS.inactivitySeconds, 15, 180),
-    thankYouSeconds: clampNum(map.get('kiosk_thankyou_seconds'), DEFAULT_SETTINGS.thankYouSeconds, 4, 20),
+    inactivitySeconds: clampNum(
+      map.get("kiosk_inactivity_seconds"),
+      DEFAULT_SETTINGS.inactivitySeconds,
+      15,
+      180,
+    ),
+    thankYouSeconds: clampNum(
+      map.get("kiosk_thankyou_seconds"),
+      DEFAULT_SETTINGS.thankYouSeconds,
+      4,
+      20,
+    ),
   };
 }
 
-export function saveKioskSettings(db: Database.Database, settings: KioskSettings): void {
+export function saveKioskSettings(
+  db: Database.Database,
+  settings: KioskSettings,
+): void {
   const stmt = db.prepare(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   );
-  stmt.run('kiosk_inactivity_seconds', String(settings.inactivitySeconds));
-  stmt.run('kiosk_thankyou_seconds', String(settings.thankYouSeconds));
+  stmt.run("kiosk_inactivity_seconds", String(settings.inactivitySeconds));
+  stmt.run("kiosk_thankyou_seconds", String(settings.thankYouSeconds));
 }
 
 // ---------------------------------------------------------------------------
 // Public stats (login screen)
 // ---------------------------------------------------------------------------
 
-export function getPublicStats(db: Database.Database = getDb()): { total: number; avg: number; activeBranches: number } {
-  const row = db.prepare('SELECT COUNT(*) AS total, AVG(overall) AS avg FROM feedback').get() as {
+export function getPublicStats(db: Database.Database = getDb()): {
+  total: number;
+  avg: number;
+  activeBranches: number;
+} {
+  const row = db
+    .prepare("SELECT COUNT(*) AS total, AVG(overall) AS avg FROM feedback")
+    .get() as {
     total: number;
     avg: number | null;
   };
-  const b = db.prepare('SELECT COUNT(*) AS c FROM branches WHERE is_active = 1').get() as { c: number };
-  return { total: row.total, avg: row.avg ? r2(row.avg) : 0, activeBranches: b.c };
+  const b = db
+    .prepare("SELECT COUNT(*) AS c FROM branches WHERE is_active = 1")
+    .get() as { c: number };
+  return {
+    total: row.total,
+    avg: row.avg ? r2(row.avg) : 0,
+    activeBranches: b.c,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -374,13 +500,17 @@ export function computeReportSummary(
   db: Database.Database,
   opts: { from: string; to: string; branchId?: number | null },
 ): ReportSummary {
-  const range = resolveRange('custom', opts.from, opts.to);
+  const range = resolveRange("custom", opts.from, opts.to);
   const branchId = opts.branchId && opts.branchId > 0 ? opts.branchId : null;
   const fromIso = startOfDay(range.from).toISOString();
   const toIso = endOfDay(range.to).toISOString();
 
   const rows = fetchRows(db, fromIso, toIso, branchId);
-  const branchRows = db.prepare('SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE id = ?').get(branchId) as
+  const branchRows = db
+    .prepare(
+      "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE id = ?",
+    )
+    .get(branchId) as
     | { id: number; code: string; nameAr: string; nameEn: string }
     | undefined;
   const total = rows.length;
@@ -389,20 +519,36 @@ export function computeReportSummary(
   // previous period (same length, immediately before `from`)
   const prevTo = addDays(range.from, -1);
   const prevFrom = addDays(prevTo, -(range.days - 1));
-  const prevRows = fetchRows(db, startOfDay(prevFrom).toISOString(), endOfDay(prevTo).toISOString(), branchId);
+  const prevRows = fetchRows(
+    db,
+    startOfDay(prevFrom).toISOString(),
+    endOfDay(prevTo).toISOString(),
+    branchId,
+  );
 
   const distribution = [5, 4, 3, 2, 1].map((rating) => {
     const count = rows.filter((r) => r.overall === rating).length;
     return { rating, count, pct: total ? r1((count / total) * 100) : 0 };
   });
 
-  const services = SERVICE_KEYS.map((key) => ({ key, avg: mean(rows.map((r) => r[key])) }));
+  const services = SERVICE_KEYS.map((key) => ({
+    key,
+    avg: mean(rows.map((r) => r[key])),
+  }));
 
   // Branches: all branches when no filter, otherwise only the selected branch
   const branchList = (
     branchId
-      ? db.prepare('SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE id = ?').all(branchId)
-      : db.prepare('SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches ORDER BY id ASC').all()
+      ? db
+          .prepare(
+            "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE id = ?",
+          )
+          .all(branchId)
+      : db
+          .prepare(
+            "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches ORDER BY id ASC",
+          )
+          .all()
   ) as { id: number; code: string; nameAr: string; nameEn: string }[];
 
   const branches = branchList
@@ -415,8 +561,16 @@ export function computeReportSummary(
         nameEn: b.nameEn,
         count: bRows.length,
         avg: mean(bRows.map((r) => r.overall)),
-        positive: bRows.length ? r1((bRows.filter((r) => r.overall >= 4).length / bRows.length) * 100) : null,
-        negative: bRows.length ? r1((bRows.filter((r) => r.overall <= 2).length / bRows.length) * 100) : null,
+        positive: bRows.length
+          ? r1(
+              (bRows.filter((r) => r.overall >= 4).length / bRows.length) * 100,
+            )
+          : null,
+        negative: bRows.length
+          ? r1(
+              (bRows.filter((r) => r.overall <= 2).length / bRows.length) * 100,
+            )
+          : null,
       };
     })
     .filter((b) => (branchId ? true : b.count > 0))
@@ -424,12 +578,17 @@ export function computeReportSummary(
 
   const tagMap = new Map<string, number>();
   for (const row of rows) {
-    for (const tag of parseTags(row.tags)) tagMap.set(tag, (tagMap.get(tag) ?? 0) + 1);
+    for (const tag of parseTags(row.tags))
+      tagMap.set(tag, (tagMap.get(tag) ?? 0) + 1);
   }
-  const tags = [...tagMap.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count);
+  const tags = [...tagMap.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count);
 
   const branchJoin = db
-    .prepare('SELECT id, name_ar AS nameAr, name_en AS nameEn, code FROM branches')
+    .prepare(
+      "SELECT id, name_ar AS nameAr, name_en AS nameEn, code FROM branches",
+    )
     .all() as { id: number; nameAr: string; nameEn: string; code: string }[];
   const branchMap = new Map(branchJoin.map((b) => [b.id, b]));
 
@@ -442,9 +601,9 @@ export function computeReportSummary(
       return {
         id: r.id,
         branchId: r.branch_id,
-        branchNameAr: b?.nameAr ?? '',
-        branchNameEn: b?.nameEn ?? '',
-        branchCode: b?.code ?? '',
+        branchNameAr: b?.nameAr ?? "",
+        branchNameEn: b?.nameEn ?? "",
+        branchCode: b?.code ?? "",
         overall: r.overall,
         speed: r.speed,
         staff: r.staff,
@@ -452,7 +611,7 @@ export function computeReportSummary(
         cleanliness: r.cleanliness,
         comment: r.comment,
         tags: parseTags(r.tags),
-        status: r.status as ReportSummary['comments'][number]['status'],
+        status: r.status as ReportSummary["comments"][number]["status"],
         customerName: r.customer_name ?? null,
         customerPhone: r.customer_phone ?? null,
         actionTaken: r.action_taken ?? null,
@@ -464,15 +623,31 @@ export function computeReportSummary(
 
   return {
     range: { from: range.from, to: range.to, days: range.days },
-    branch: branchRows ? { id: branchRows.id, nameAr: branchRows.nameAr, nameEn: branchRows.nameEn, code: branchRows.code } : null,
+    branch: branchRows
+      ? {
+          id: branchRows.id,
+          nameAr: branchRows.nameAr,
+          nameEn: branchRows.nameEn,
+          code: branchRows.code,
+        }
+      : null,
     totals: {
       total,
       avg: avg != null ? r2(avg) : null,
-      positive: total ? r1((rows.filter((r) => r.overall >= 4).length / total) * 100) : 0,
-      negative: total ? r1((rows.filter((r) => r.overall <= 2).length / total) * 100) : 0,
-      neutral: total ? r1((rows.filter((r) => r.overall === 3).length / total) * 100) : 0,
+      positive: total
+        ? r1((rows.filter((r) => r.overall >= 4).length / total) * 100)
+        : 0,
+      negative: total
+        ? r1((rows.filter((r) => r.overall <= 2).length / total) * 100)
+        : 0,
+      neutral: total
+        ? r1((rows.filter((r) => r.overall === 3).length / total) * 100)
+        : 0,
       prevTotal: prevRows.length,
-      prevAvg: mean(prevRows.map((r) => r.overall)) != null ? r2(mean(prevRows.map((r) => r.overall)) as number) : null,
+      prevAvg:
+        mean(prevRows.map((r) => r.overall)) != null
+          ? r2(mean(prevRows.map((r) => r.overall)) as number)
+          : null,
     },
     distribution,
     services,

@@ -105,7 +105,7 @@ declare global {
 export function getDb(): DB {
   if (globalThis.__sanaDb) return globalThis.__sanaDb;
 
-  const dir = process.env.SANA_DATA_DIR || "/tmp/hmr-data";
+  const dir = process.env.SANA_DATA_DIR || "/tmp/sana-data";
 
   fs.mkdirSync(dir, { recursive: true });
 
