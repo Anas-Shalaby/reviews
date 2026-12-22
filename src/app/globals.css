@@ -219,6 +219,8 @@ html {
 }
 
 body {
+  position: relative;
+  z-index: 1;
   background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
