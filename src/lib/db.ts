@@ -161,13 +161,16 @@ export async function getDb(): Promise<Client> {
   const db = await getDbClient();
 
   globalThis.__sanaDbReady ??= (async () => {
-    const row = await queryOne<{ count: number }>(
-      db,
-      "SELECT COUNT(*) AS count FROM branches",
-    );
-    if (row?.count) return;
+    const [branchCount, userCount] = await Promise.all([
+      queryOne<{ count: number }>(db, "SELECT COUNT(*) AS count FROM branches"),
+      queryOne<{ count: number }>(db, "SELECT COUNT(*) AS count FROM users"),
+    ]);
+    if (branchCount?.count && userCount?.count) return;
 
     if (globalThis.__sanaDbRemote) throw new DatabaseNotMigratedError();
+    if (branchCount?.count || userCount?.count) {
+      throw new Error("The local application database is only partially initialized.");
+    }
     await seedDatabase(db);
   })();
 

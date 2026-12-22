@@ -30,24 +30,45 @@ export interface ModalProps {
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+let openModalCount = 0;
+let bodyOverflowBeforeModal: string | null = null;
+
+function lockBodyScroll(): () => void {
+  if (openModalCount === 0) bodyOverflowBeforeModal = document.body.style.overflow;
+  openModalCount += 1;
+  document.body.style.overflow = 'hidden';
+
+  return () => {
+    openModalCount = Math.max(0, openModalCount - 1);
+    if (openModalCount === 0) {
+      document.body.style.overflow = bodyOverflowBeforeModal ?? '';
+      bodyOverflowBeforeModal = null;
+    }
+  };
+}
+
 export function Modal({ open, onClose, title, subtitle, icon, children, footer, size = 'md', bodyClassName }: ModalProps) {
   const { t } = useI18n();
   const [mounted, setMounted] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
   const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 9)}`);
 
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
     if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockBodyScroll = lockBodyScroll();
     const focusTimer = setTimeout(() => panelRef.current?.focus({ preventScroll: true }), 60);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === 'Tab' && panelRef.current) {
@@ -75,9 +96,9 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
     return () => {
       clearTimeout(focusTimer);
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      unlockBodyScroll();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!mounted) return null;
 

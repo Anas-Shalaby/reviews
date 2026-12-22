@@ -41,7 +41,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         "SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?",
         [id],
       );
-      if (others?.c === 0) throw new ApiError(400, 'last_admin');
+      if (!others || others.c === 0) throw new ApiError(400, 'last_admin');
     }
 
     const email = body.email ? body.email.toLowerCase() : target.email;
