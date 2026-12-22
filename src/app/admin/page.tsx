@@ -6,8 +6,8 @@ import { getCurrentUser } from '@/lib/auth';
 export const metadata: Metadata = { title: 'نظرة عامة' };
 export const dynamic = 'force-dynamic';
 
-export default function AdminOverviewPage() {
-  const user = getCurrentUser();
+export default async function AdminOverviewPage() {
+  const user = await getCurrentUser();
   if (!user) redirect('/login?next=/admin');
   return <OverviewView userName={user.name} canWrite={user.role === 'admin' || user.role === 'manager'} />;
 }

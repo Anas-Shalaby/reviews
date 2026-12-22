@@ -5,8 +5,8 @@ import { getCurrentUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export default function AdminLayout({ children }: { children: ReactNode }) {
-  const user = getCurrentUser();
+export default async function AdminLayout({ children }: { children: ReactNode }) {
+  const user = await getCurrentUser();
   if (!user) redirect('/login?next=/admin');
   return <AdminShell user={user}>{children}</AdminShell>;
 }

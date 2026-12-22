@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
-    requireUser();
+    await requireUser();
     const sp = new URL(req.url).searchParams;
     const data = computeAnalytics(getDb(), {
       range: sp.get('range'),

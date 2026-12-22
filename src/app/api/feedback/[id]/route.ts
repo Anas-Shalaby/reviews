@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
   try {
-    requireUser();
+    await requireUser();
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
     const item = getFeedbackById(getDb(), id);
@@ -30,7 +30,7 @@ const patchSchema = z
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   try {
-    const user = requireUser(['admin', 'manager']);
+    const user = await requireUser(['admin', 'manager']);
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
     const body = await parseBody(req, patchSchema);

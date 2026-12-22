@@ -8,12 +8,12 @@ import { getPublicStats } from '@/lib/analytics';
 export const metadata: Metadata = { title: 'تسجيل الدخول' };
 export const dynamic = 'force-dynamic';
 
-export default function LoginPage({
+export default async function LoginPage({
   searchParams,
 }: {
   searchParams: { next?: string };
 }) {
-  const user = getCurrentUser();
+  const user = await getCurrentUser();
   if (user) {
     const next = searchParams.next && searchParams.next.startsWith('/') && !searchParams.next.startsWith('//') ? searchParams.next : '/admin';
     redirect(next);

@@ -38,8 +38,8 @@ export function errorResponse(err: unknown) {
   return apiError(500, "internal_error");
 }
 
-export function requireUser(roles?: Role[]): SessionUser {
-  const user = getCurrentUser();
+export async function requireUser(roles?: Role[]): Promise<SessionUser> {
+  const user = await getCurrentUser();
   if (!user) throw new ApiError(401, "unauthorized");
   if (roles && !roles.includes(user.role)) throw new ApiError(403, "forbidden");
   return user;

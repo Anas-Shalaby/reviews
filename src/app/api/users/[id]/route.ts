@@ -17,7 +17,7 @@ const patchSchema = z.object({
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   try {
-    const me = requireUser(['admin']);
+    const me = await requireUser(['admin']);
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
     const body = await parseBody(req, patchSchema);

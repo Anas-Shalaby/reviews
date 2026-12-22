@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
-    requireUser();
+    await requireUser();
     const db = getDb();
     const sp = new URL(req.url).searchParams;
 

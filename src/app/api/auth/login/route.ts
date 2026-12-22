@@ -41,7 +41,7 @@ export async function POST(req: Request) {
 
     clearLoginFailures(key);
     db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(new Date().toISOString(), user.id);
-    const { token, expiresAt } = createSession(user.id);
+    const { token, expiresAt } = await createSession(user.id);
 
     const res = NextResponse.json({
       user: { id: user.id, name: user.name, email: user.email, role: user.role },

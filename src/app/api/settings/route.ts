@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    requireUser();
+    await requireUser();
     return NextResponse.json({ settings: getKioskSettings(getDb()) });
   } catch (err) {
     return errorResponse(err);
@@ -22,7 +22,7 @@ const schema = z.object({
 
 export async function PATCH(req: Request) {
   try {
-    requireUser(['admin', 'manager']);
+    await requireUser(['admin', 'manager']);
     const body = await parseBody(req, schema);
     const db = getDb();
     saveKioskSettings(db, body);

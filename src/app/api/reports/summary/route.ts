@@ -12,7 +12,7 @@ type FeedbackRowParam = Parameters<typeof mapFeedbackRow>[0];
 
 export async function GET(req: Request) {
   try {
-    requireUser();
+    await requireUser();
     const sp = new URL(req.url).searchParams;
     const range = resolveRange('custom', sp.get('from'), sp.get('to'));
     const branchId = intParam(sp.get('branchId'));

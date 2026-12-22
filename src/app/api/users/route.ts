@@ -16,7 +16,7 @@ const createSchema = z.object({
 
 export async function GET() {
   try {
-    requireUser(['admin']);
+    await requireUser(['admin']);
     return NextResponse.json({ users: listUsers() });
   } catch (err) {
     return errorResponse(err);
@@ -25,7 +25,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    requireUser(['admin']);
+    await requireUser(['admin']);
     const body = await parseBody(req, createSchema);
     const db = getDb();
     const email = body.email.toLowerCase();

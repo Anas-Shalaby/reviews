@@ -21,7 +21,7 @@ const createSchema = z.object({
 
 export async function GET() {
   try {
-    requireUser();
+    await requireUser();
     const db = getDb();
     return NextResponse.json({ branches: listBranchesWithStats(db) });
   } catch (err) {
@@ -31,7 +31,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    requireUser(['admin', 'manager']);
+    await requireUser(['admin', 'manager']);
     const body = await parseBody(req, createSchema);
     const db = getDb();
 

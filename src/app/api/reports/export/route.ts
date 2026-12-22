@@ -36,7 +36,7 @@ function toCsv(rows: unknown[][]): string {
 
 export async function GET(req: Request) {
   try {
-    requireUser();
+    await requireUser();
     const sp = new URL(req.url).searchParams;
     const format = sp.get('format') === 'csv' ? 'csv' : 'xlsx';
     const typeRaw = sp.get('type');

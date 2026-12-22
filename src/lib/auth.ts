@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 import { getDb } from "./db";
+import { deleteSession, findSession, insertSession } from "./session-store";
 import type { Role, SessionUser } from "./types";
 export const runtime = "nodejs";
 export { hashPassword, verifyPassword } from "./password";
@@ -13,73 +14,57 @@ function sha256(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export function createSession(userId: number): {
+export async function createSession(userId: number): Promise<{
   token: string;
   expiresAt: Date;
-} {
-  const db = getDb();
+}> {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-  db.prepare(
-    "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-  ).run(
+  await insertSession(
     sha256(token),
     userId,
     expiresAt.toISOString(),
     new Date().toISOString(),
   );
-  // opportunistic cleanup of expired sessions
-  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(
-    new Date().toISOString(),
-  );
   return { token, expiresAt };
 }
 
-export function destroySession(token: string | undefined | null): void {
+export async function destroySession(
+  token: string | undefined | null,
+): Promise<void> {
   if (!token) return;
-  getDb()
-    .prepare("DELETE FROM sessions WHERE token_hash = ?")
-    .run(sha256(token));
+  await deleteSession(sha256(token));
 }
 
-export function getUserByToken(
+export async function getUserByToken(
   token: string | undefined | null,
-): SessionUser | null {
+): Promise<SessionUser | null> {
   if (!token) return null;
-  const db = getDb();
-  const row = db
+  const session = await findSession(sha256(token));
+  if (!session) return null;
+
+  const row = getDb()
     .prepare(
-      `SELECT u.id, u.name, u.email, u.role, u.is_active AS isActive, s.expires_at AS expiresAt
-       FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?`,
+      `SELECT id, name, email, role, is_active AS isActive
+       FROM users WHERE id = ?`,
     )
-    .get(sha256(token)) as
+    .get(session.userId) as
     | {
         id: number;
         name: string;
         email: string;
         role: Role;
         isActive: number;
-        expiresAt: string;
       }
     | undefined;
-  if (!row) return null;
-  if (!row.isActive) return null;
-  if (new Date(row.expiresAt).getTime() < Date.now()) {
-    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
-    return null;
-  }
+  if (!row?.isActive) return null;
   return { id: row.id, name: row.name, email: row.email, role: row.role };
 }
 
 /** For server components / route handlers. */
-export function getCurrentUser(): SessionUser | null {
-  try {
-    const token = cookies().get(SESSION_COOKIE)?.value;
-    return getUserByToken(token);
-  } catch {
-    return null;
-  }
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  const token = cookies().get(SESSION_COOKIE)?.value;
+  return getUserByToken(token);
 }
 
 export function setSessionCookie(

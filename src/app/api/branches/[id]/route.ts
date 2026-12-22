@@ -21,7 +21,7 @@ const patchSchema = z.object({
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   try {
-    requireUser(['admin', 'manager']);
+    await requireUser(['admin', 'manager']);
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
     const body = await parseBody(req, patchSchema);
@@ -71,7 +71,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
 export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
   try {
-    requireUser(['admin']);
+    await requireUser(['admin']);
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
     const db = getDb();

@@ -7,8 +7,8 @@ import { getCurrentUser } from '@/lib/auth';
 export const metadata: Metadata = { title: 'إدارة التقييمات' };
 export const dynamic = 'force-dynamic';
 
-export default function AdminFeedbackPage() {
-  const user = getCurrentUser();
+export default async function AdminFeedbackPage() {
+  const user = await getCurrentUser();
   if (!user) redirect('/login?next=/admin/feedback');
   return (
     <Suspense fallback={null}>

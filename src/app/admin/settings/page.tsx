@@ -6,8 +6,8 @@ import { getCurrentUser } from '@/lib/auth';
 export const metadata: Metadata = { title: 'الإعدادات' };
 export const dynamic = 'force-dynamic';
 
-export default function AdminSettingsPage() {
-  const user = getCurrentUser();
+export default async function AdminSettingsPage() {
+  const user = await getCurrentUser();
   if (!user) redirect('/login?next=/admin/settings');
   return <SettingsView canWrite={user.role === 'admin' || user.role === 'manager'} user={user} />;
 }

@@ -7,8 +7,8 @@ import { getCurrentUser } from '@/lib/auth';
 export const metadata: Metadata = { title: 'فريق العمل' };
 export const dynamic = 'force-dynamic';
 
-export default function AdminTeamPage() {
-  const user = getCurrentUser();
+export default async function AdminTeamPage() {
+  const user = await getCurrentUser();
   if (!user) redirect('/login?next=/admin/team');
   if (user.role !== 'admin') return <AccessDenied />;
   return <TeamView currentUser={user} />;

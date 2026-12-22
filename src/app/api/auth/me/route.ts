@@ -18,7 +18,7 @@ const patchSchema = z.object({
 
 export async function GET() {
   try {
-    const user = requireUser();
+    const user = await requireUser();
     return NextResponse.json({ user });
   } catch (err) {
     return errorResponse(err);
@@ -27,7 +27,7 @@ export async function GET() {
 
 export async function PATCH(req: Request) {
   try {
-    const me = requireUser();
+    const me = await requireUser();
     const body = await parseBody(req, patchSchema);
 
     const wantsPassword = body.newPassword !== undefined;
