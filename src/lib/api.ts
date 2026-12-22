@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { ZodSchema } from "zod";
 import { getCurrentUser } from "./auth";
+import { DatabaseNotConfiguredError, DatabaseNotMigratedError } from "./db";
 import type { Role, SessionUser } from "./types";
 export const runtime = "nodejs";
 export class ApiError extends Error {
@@ -22,6 +23,23 @@ export function apiError(status: number, code: string, message?: string) {
 }
 
 export function errorResponse(err: unknown) {
+  if (
+    err instanceof DatabaseNotConfiguredError ||
+    err instanceof DatabaseNotMigratedError
+  ) {
+    return NextResponse.json(
+      {
+        error: {
+          code:
+            err instanceof DatabaseNotConfiguredError
+              ? "database_not_configured"
+              : "database_not_migrated",
+          message: err.message,
+        },
+      },
+      { status: 503 },
+    );
+  }
   if (err instanceof ApiError) {
     return NextResponse.json(
       {

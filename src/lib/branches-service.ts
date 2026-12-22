@@ -1,4 +1,5 @@
-import type Database from "better-sqlite3";
+import type { Client } from "@libsql/client";
+import { queryOne } from "./db";
 import type { Branch } from "./types";
 
 export const BRANCH_CODE_RE = /^[A-Z]{3,6}$/;
@@ -36,12 +37,14 @@ export function mapBranch(r: BranchRow): Branch {
   };
 }
 
-export function getBranchById(
-  db: Database.Database,
+export async function getBranchById(
+  db: Client,
   id: number,
-): Branch | null {
-  const row = db.prepare("SELECT * FROM branches WHERE id = ?").get(id) as
-    | BranchRow
-    | undefined;
+): Promise<Branch | null> {
+  const row = await queryOne<BranchRow>(
+    db,
+    "SELECT * FROM branches WHERE id = ?",
+    [id],
+  );
   return row ? mapBranch(row) : null;
 }

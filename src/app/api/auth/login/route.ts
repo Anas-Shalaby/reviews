@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getDb } from '@/lib/db';
+import { getDb, queryOne } from '@/lib/db';
 import {
   checkLoginThrottle,
   clearLoginFailures,
@@ -25,14 +25,19 @@ export async function POST(req: Request) {
     const key = body.email.toLowerCase();
     if (!checkLoginThrottle(key)) throw new ApiError(429, 'too_many_attempts');
 
-    const db = getDb();
-    const user = db
-      .prepare(
-        'SELECT id, name, email, role, password_hash AS passwordHash, is_active AS isActive FROM users WHERE email = ?',
-      )
-      .get(key) as
-      | { id: number; name: string; email: string; role: Role; passwordHash: string; isActive: number }
-      | undefined;
+    const db = await getDb();
+    const user = await queryOne<{
+      id: number;
+      name: string;
+      email: string;
+      role: Role;
+      passwordHash: string;
+      isActive: number;
+    }>(
+      db,
+      'SELECT id, name, email, role, password_hash AS passwordHash, is_active AS isActive FROM users WHERE email = ?',
+      [key],
+    );
 
     if (!user || !user.isActive || !verifyPassword(body.password, user.passwordHash)) {
       recordLoginFailure(key);
@@ -40,7 +45,10 @@ export async function POST(req: Request) {
     }
 
     clearLoginFailures(key);
-    db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(new Date().toISOString(), user.id);
+    await db.execute({
+      sql: 'UPDATE users SET last_login = ? WHERE id = ?',
+      args: [new Date().toISOString(), user.id],
+    });
     const { token, expiresAt } = await createSession(user.id);
 
     const res = NextResponse.json({

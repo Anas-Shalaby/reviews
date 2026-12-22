@@ -8,8 +8,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     await requireUser();
+    const db = await getDb();
     const sp = new URL(req.url).searchParams;
-    const data = computeAnalytics(getDb(), {
+    const data = await computeAnalytics(db, {
       range: sp.get('range'),
       from: sp.get('from'),
       to: sp.get('to'),

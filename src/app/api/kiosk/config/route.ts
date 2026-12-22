@@ -7,10 +7,10 @@ export const dynamic = 'force-dynamic';
 
 /** Public configuration for the customer kiosk (no personal or administrative data). */
 export async function GET() {
-  const db = getDb();
+  const db = await getDb();
   const res = NextResponse.json({
-    branches: getPublicBranches(db),
-    settings: getKioskSettings(db),
+    branches: await getPublicBranches(db),
+    settings: await getKioskSettings(db),
   });
   res.headers.set('Cache-Control', 'no-store');
   return res;

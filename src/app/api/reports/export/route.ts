@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, queryAll } from '@/lib/db';
 import { errorResponse, intParam, requireUser } from '@/lib/api';
 import { computeReportSummary, parseTags } from '@/lib/analytics';
 import { endOfDay, resolveRange, startOfDay, tzParts } from '@/lib/dates';
@@ -47,8 +47,8 @@ export async function GET(req: Request) {
 
     const range = resolveRange('custom', sp.get('from'), sp.get('to'));
     const branchId = intParam(sp.get('branchId'));
-    const db = getDb();
-    const summary = computeReportSummary(db, { from: range.from, to: range.to, branchId });
+    const db = await getDb();
+    const summary = await computeReportSummary(db, { from: range.from, to: range.to, branchId });
     const branchLabel = summary.branch ? (rtl ? summary.branch.nameAr : summary.branch.nameEn) : dict.common.allBranches;
     const periodLabel = `${summary.range.from} → ${summary.range.to}`;
     const generated = localDateTime(summary.generatedAt);
@@ -57,19 +57,7 @@ export async function GET(req: Request) {
     const detailRows =
       type === 'detailed'
         ? (
-            db
-              .prepare(
-                `SELECT f.id, f.overall, f.speed, f.staff, f.availability, f.cleanliness, f.comment, f.tags, f.status, f.created_at AS createdAt,
-                        b.name_ar AS nameAr, b.name_en AS nameEn, b.code AS code
-                 FROM feedback f JOIN branches b ON b.id = f.branch_id
-                 WHERE f.created_at >= ? AND f.created_at <= ? ${branchId ? 'AND f.branch_id = ?' : ''}
-                 ORDER BY f.created_at DESC`,
-              )
-              .all(
-                startOfDay(summary.range.from).toISOString(),
-                endOfDay(summary.range.to).toISOString(),
-                ...(branchId ? [branchId] : []),
-              ) as {
+            await queryAll<{
               id: number;
               overall: number;
               speed: number;
@@ -83,7 +71,19 @@ export async function GET(req: Request) {
               nameAr: string;
               nameEn: string;
               code: string;
-            }[]
+            }>(
+              db,
+                `SELECT f.id, f.overall, f.speed, f.staff, f.availability, f.cleanliness, f.comment, f.tags, f.status, f.created_at AS createdAt,
+                        b.name_ar AS nameAr, b.name_en AS nameEn, b.code AS code
+                 FROM feedback f JOIN branches b ON b.id = f.branch_id
+                 WHERE f.created_at >= ? AND f.created_at <= ? ${branchId ? 'AND f.branch_id = ?' : ''}
+                 ORDER BY f.created_at DESC`,
+              [
+                startOfDay(summary.range.from).toISOString(),
+                endOfDay(summary.range.to).toISOString(),
+                ...(branchId ? [branchId] : []),
+              ],
+            )
           ).map((r) => ({
             ...r,
             branch: rtl ? r.nameAr : r.nameEn,

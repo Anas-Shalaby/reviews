@@ -37,13 +37,28 @@ import { cn, formatNumber } from '@/lib/utils';
 
 interface LoginViewProps {
   stats: { total: number; avg: number; activeBranches: number };
+  databaseError?: 'database_not_configured' | 'database_not_migrated';
 }
 
 const DEMO_EMAIL = 'admin@sana-pharmacy.com';
 const DEMO_PASSWORD = 'Sana@2026';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function LoginView({ stats }: LoginViewProps) {
+function databaseErrorMessage(
+  code: 'database_not_configured' | 'database_not_migrated',
+  locale: string,
+): string {
+  if (code === 'database_not_configured') {
+    return locale === 'ar'
+      ? 'قاعدة البيانات غير مهيأة. أضف إعدادات Turso إلى Vercel ثم أعد النشر.'
+      : 'Database is not configured. Add the Turso settings to Vercel and redeploy.';
+  }
+  return locale === 'ar'
+    ? 'لم يتم نقل بيانات التطبيق إلى قاعدة Turso بعد.'
+    : 'Application data has not been imported into Turso yet.';
+}
+
+export function LoginView({ stats, databaseError }: LoginViewProps) {
   const { t, locale, isRTL } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -55,7 +70,9 @@ export function LoginView({ stats }: LoginViewProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(() =>
+    databaseError ? databaseErrorMessage(databaseError, locale) : null,
+  );
   const [loading, setLoading] = useState(false);
 
   const Arrow = isRTL ? ArrowLeft : ArrowRight;
@@ -102,6 +119,8 @@ export function LoginView({ stats }: LoginViewProps) {
           ? t.login.invalid
           : code === 'too_many_attempts'
             ? t.login.locked
+            : code === 'database_not_configured' || code === 'database_not_migrated'
+              ? databaseErrorMessage(code, locale)
             : t.toasts.networkError;
       setFormError(message);
       setLoading(false);

@@ -15,12 +15,12 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     await requireUser();
-    const db = getDb();
+    const db = await getDb();
     const sp = new URL(req.url).searchParams;
 
     if (sp.get('attention') === '1' && sp.get('mode') === 'feed') {
       const limit = Math.min(20, Math.max(1, intParam(sp.get('limit')) ?? 6));
-      return NextResponse.json({ items: getAttentionFeed(db, limit) });
+      return NextResponse.json({ items: await getAttentionFeed(db, limit) });
     }
 
     const bandRaw = sp.get('band');
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     const sortRaw = sp.get('sort');
     const sort = sortRaw === 'oldest' || sortRaw === 'lowest' || sortRaw === 'highest' ? sortRaw : 'newest';
 
-    const data = listFeedback(db, {
+    const data = await listFeedback(db, {
       search: sp.get('search'),
       branchId: intParam(sp.get('branchId')),
       rating: intParam(sp.get('rating')),
@@ -70,9 +70,9 @@ const createSchema = z.object({
 export async function POST(req: Request) {
   try {
     const body = await parseBody(req, createSchema);
-    const db = getDb();
+    const db = await getDb();
     try {
-      const { item, duplicate } = createFeedback(db, {
+      const { item, duplicate } = await createFeedback(db, {
         branchId: body.branchId,
         overall: body.overall,
         speed: body.speed,

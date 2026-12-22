@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getDb } from '@/lib/db';
+import { getDb, queryOne } from '@/lib/db';
 import { ApiError, errorResponse, parseBody, requireUser } from '@/lib/api';
 import { hashPassword } from '@/lib/password';
 import { listUsers, mapUser, type UserRow } from '@/lib/users-service';
@@ -21,13 +21,13 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
     const body = await parseBody(req, patchSchema);
-    const db = getDb();
+    const db = await getDb();
 
-    const target = db
-      .prepare(
+    const target = await queryOne<UserRow>(
+      db,
         'SELECT id, name, email, role, is_active AS isActive, created_at AS createdAt, last_login AS lastLogin FROM users WHERE id = ?',
-      )
-      .get(id) as UserRow | undefined;
+      [id],
+    );
     if (!target) throw new ApiError(404, 'not_found');
 
     const isSelf = target.id === me.id;
@@ -36,35 +36,41 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
     const losesAdmin = target.role === 'admin' && !!target.isActive && ((body.role && body.role !== 'admin') || body.isActive === false);
     if (losesAdmin) {
-      const others = db
-        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?")
-        .get(id) as { c: number };
-      if (others.c === 0) throw new ApiError(400, 'last_admin');
+      const others = await queryOne<{ c: number }>(
+        db,
+        "SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?",
+        [id],
+      );
+      if (others?.c === 0) throw new ApiError(400, 'last_admin');
     }
 
     const email = body.email ? body.email.toLowerCase() : target.email;
     if (email !== target.email) {
-      const dup = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email, id);
+      const dup = await queryOne(db, 'SELECT id FROM users WHERE email = ? AND id != ?', [email, id]);
       if (dup) throw new ApiError(409, 'email_exists', undefined, { email: 'email_exists' });
     }
 
-    db.prepare(
-      'UPDATE users SET name = ?, email = ?, role = ?, is_active = ?, password_hash = COALESCE(?, password_hash) WHERE id = ?',
-    ).run(
-      body.name ?? target.name,
-      email,
-      body.role ?? target.role,
-      (body.isActive ?? !!target.isActive) ? 1 : 0,
-      body.password ? hashPassword(body.password) : null,
-      id,
-    );
+    await db.execute({
+      sql: 'UPDATE users SET name = ?, email = ?, role = ?, is_active = ?, password_hash = COALESCE(?, password_hash) WHERE id = ?',
+      args: [
+        body.name ?? target.name,
+        email,
+        body.role ?? target.role,
+        (body.isActive ?? !!target.isActive) ? 1 : 0,
+        body.password ? hashPassword(body.password) : null,
+        id,
+      ],
+    });
 
     // If the account was deactivated or the password changed, revoke existing sessions
     if (body.isActive === false || body.password) {
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+      await db.execute({
+        sql: 'DELETE FROM sessions WHERE user_id = ?',
+        args: [id],
+      });
     }
 
-    const updated = listUsers(db).find((u) => u.id === id);
+    const updated = (await listUsers(db)).find((u) => u.id === id);
     return NextResponse.json({ user: updated ?? mapUser(target) });
   } catch (err) {
     return errorResponse(err);

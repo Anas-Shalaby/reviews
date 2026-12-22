@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getDb } from '@/lib/db';
+import { getDb, queryOne } from '@/lib/db';
 import { ApiError, errorResponse, parseBody, requireUser } from '@/lib/api';
 import { BRANCH_CODE_RE, PHONE_RE, getBranchById } from '@/lib/branches-service';
 import { listBranchesWithStats } from '@/lib/feedback-service';
@@ -25,12 +25,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
     const body = await parseBody(req, patchSchema);
-    const db = getDb();
-    const current = getBranchById(db, id);
+    const db = await getDb();
+    const current = await getBranchById(db, id);
     if (!current) throw new ApiError(404, 'not_found');
 
     if (body.code && body.code !== current.code) {
-      const dup = db.prepare('SELECT id FROM branches WHERE code = ? AND id != ?').get(body.code, id);
+      const dup = await queryOne(db, 'SELECT id FROM branches WHERE code = ? AND id != ?', [body.code, id]);
       if (dup) throw new ApiError(409, 'code_exists', undefined, { code: 'code_exists' });
     }
 
@@ -46,23 +46,24 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       isActive: body.isActive ?? current.isActive,
     };
 
-    db.prepare(
-      `UPDATE branches SET code = ?, name_ar = ?, name_en = ?, city_ar = ?, city_en = ?, address_ar = ?, address_en = ?, phone = ?, is_active = ?, updated_at = ? WHERE id = ?`,
-    ).run(
-      next.code,
-      next.nameAr,
-      next.nameEn,
-      next.cityAr,
-      next.cityEn,
-      next.addressAr,
-      next.addressEn,
-      next.phone,
-      next.isActive ? 1 : 0,
-      new Date().toISOString(),
-      id,
-    );
+    await db.execute({
+      sql: `UPDATE branches SET code = ?, name_ar = ?, name_en = ?, city_ar = ?, city_en = ?, address_ar = ?, address_en = ?, phone = ?, is_active = ?, updated_at = ? WHERE id = ?`,
+      args: [
+        next.code,
+        next.nameAr,
+        next.nameEn,
+        next.cityAr,
+        next.cityEn,
+        next.addressAr,
+        next.addressEn,
+        next.phone,
+        next.isActive ? 1 : 0,
+        new Date().toISOString(),
+        id,
+      ],
+    });
 
-    const branch = listBranchesWithStats(db).find((b) => b.id === id);
+    const branch = (await listBranchesWithStats(db)).find((b) => b.id === id);
     return NextResponse.json({ branch });
   } catch (err) {
     return errorResponse(err);
@@ -74,15 +75,19 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
     await requireUser(['admin']);
     const id = Number(params.id);
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'invalid_id');
-    const db = getDb();
-    const current = getBranchById(db, id);
+    const db = await getDb();
+    const current = await getBranchById(db, id);
     if (!current) throw new ApiError(404, 'not_found');
 
-    const count = (db.prepare('SELECT COUNT(*) AS c FROM feedback WHERE branch_id = ?').get(id) as { c: number }).c;
-    if (count > 0) {
-      throw new ApiError(409, 'has_feedback', undefined, { count: String(count) });
+    const result = await queryOne<{ c: number }>(
+      db,
+      'SELECT COUNT(*) AS c FROM feedback WHERE branch_id = ?',
+      [id],
+    );
+    if ((result?.c ?? 0) > 0) {
+      throw new ApiError(409, 'has_feedback', undefined, { count: String(result?.c) });
     }
-    db.prepare('DELETE FROM branches WHERE id = ?').run(id);
+    await db.execute({ sql: 'DELETE FROM branches WHERE id = ?', args: [id] });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return errorResponse(err);

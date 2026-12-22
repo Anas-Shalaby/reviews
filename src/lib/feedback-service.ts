@@ -1,5 +1,5 @@
-import type Database from "better-sqlite3";
-import { getDb } from "./db";
+import type { Client, Transaction } from "@libsql/client";
+import { queryAll, queryOne } from "./db";
 import {
   addDays,
   dateKey,
@@ -94,10 +94,10 @@ export function mapFeedbackRow(r: JoinedRow): FeedbackItem {
   };
 }
 
-export function listFeedback(
-  db: Database.Database,
+export async function listFeedback(
+  db: Client,
   params: ListFeedbackParams,
-): FeedbackListResponse {
+): Promise<FeedbackListResponse> {
   const where: string[] = [];
   const args: unknown[] = [];
 
@@ -147,11 +147,11 @@ export function listFeedback(
 
   // The status filter is applied after computing status counts so tabs keep their totals
   const baseWhere = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const summaryRows = db
-    .prepare(
+  const summaryRows = await queryAll<{ overall: number; status: string }>(
+    db,
       `SELECT f.overall AS overall, f.status AS status FROM feedback f JOIN branches b ON b.id = f.branch_id ${baseWhere}`,
-    )
-    .all(...args) as { overall: number; status: string }[];
+    args as (string | number | null)[],
+  );
 
   const statusCounts = STATUSES.reduce(
     (acc, s) => ({ ...acc, [s]: 0 }),
@@ -186,9 +186,15 @@ export function listFeedback(
   const order = SORTS[params.sort ?? "newest"] ?? SORTS.newest;
 
   const items = (
-    db
-      .prepare(`${SELECT_BASE} ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`)
-      .all(...finalArgs, pageSize, (page - 1) * pageSize) as JoinedRow[]
+    await queryAll<JoinedRow>(
+      db,
+      `${SELECT_BASE} ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      [...finalArgs, pageSize, (page - 1) * pageSize] as (
+        | string
+        | number
+        | null
+      )[],
+    )
   ).map(mapFeedbackRow);
 
   return {
@@ -209,25 +215,27 @@ export function listFeedback(
   };
 }
 
-export function getAttentionFeed(
-  db: Database.Database,
+export async function getAttentionFeed(
+  db: Client,
   limit = 6,
-): FeedbackItem[] {
-  const rows = db
-    .prepare(
+): Promise<FeedbackItem[]> {
+  const rows = await queryAll<JoinedRow>(
+    db,
       `${SELECT_BASE} WHERE (f.status = 'flagged' OR f.overall <= 2) ORDER BY f.created_at DESC LIMIT ?`,
-    )
-    .all(limit) as JoinedRow[];
+    [limit],
+  );
   return rows.map(mapFeedbackRow);
 }
 
-export function getFeedbackById(
-  db: Database.Database,
+export async function getFeedbackById(
+  db: Client | Transaction,
   id: number,
-): FeedbackItem | null {
-  const row = db.prepare(`${SELECT_BASE} WHERE f.id = ?`).get(id) as
-    | JoinedRow
-    | undefined;
+): Promise<FeedbackItem | null> {
+  const row = await queryOne<JoinedRow>(
+    db,
+    `${SELECT_BASE} WHERE f.id = ?`,
+    [id],
+  );
   return row ? mapFeedbackRow(row) : null;
 }
 
@@ -245,23 +253,32 @@ export interface CreateFeedbackInput {
   sessionToken: string;
 }
 
-export function createFeedback(
-  db: Database.Database,
+export async function createFeedback(
+  db: Client,
   input: CreateFeedbackInput,
-): { item: FeedbackItem; duplicate: boolean } {
-  const existing = db
-    .prepare("SELECT id FROM feedback WHERE session_token = ?")
-    .get(input.sessionToken) as { id: number } | undefined;
-  if (existing) {
-    const item = getFeedbackById(db, existing.id);
-    if (item) return { item, duplicate: true };
-  }
+): Promise<{ item: FeedbackItem; duplicate: boolean }> {
+  const transaction = await db.transaction("write");
+  try {
+    const existing = await queryOne<{ id: number }>(
+      transaction,
+      "SELECT id FROM feedback WHERE session_token = ?",
+      [input.sessionToken],
+    );
+    if (existing) {
+      const item = await getFeedbackById(transaction, existing.id);
+      if (item) {
+        await transaction.commit();
+        return { item, duplicate: true };
+      }
+    }
 
-  const branch = db
-    .prepare("SELECT id, is_active AS isActive FROM branches WHERE id = ?")
-    .get(input.branchId) as { id: number; isActive: number } | undefined;
-  if (!branch) throw new FeedbackValidationError("branch_not_found");
-  if (!branch.isActive) throw new FeedbackValidationError("branch_inactive");
+    const branch = await queryOne<{ id: number; isActive: number }>(
+      transaction,
+      "SELECT id, is_active AS isActive FROM branches WHERE id = ?",
+      [input.branchId],
+    );
+    if (!branch) throw new FeedbackValidationError("branch_not_found");
+    if (!branch.isActive) throw new FeedbackValidationError("branch_inactive");
 
   const cleanTags = (input.tags ?? []).filter(
     (t, i, arr) =>
@@ -280,41 +297,47 @@ export function createFeedback(
   // Only keep tags when there is a comment (topics are derived from customer notes)
   const tags = comment ? cleanTags : [];
 
-  const info = db
-    .prepare(
+    const info = await transaction.execute({
+      sql:
       `INSERT INTO feedback (branch_id, overall, speed, staff, availability, cleanliness, comment, tags, status, source, session_token, customer_name, customer_phone, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', 'kiosk', ?, ?, ?, ?)`,
-    )
-    .run(
-      input.branchId,
-      input.overall,
-      input.speed,
-      input.staff,
-      input.availability,
-      input.cleanliness,
-      comment,
-      JSON.stringify(tags),
-      input.sessionToken,
-      customerName,
-      customerPhone,
-      new Date().toISOString(),
-    );
+      args: [
+        input.branchId,
+        input.overall,
+        input.speed,
+        input.staff,
+        input.availability,
+        input.cleanliness,
+        comment,
+        JSON.stringify(tags),
+        input.sessionToken,
+        customerName,
+        customerPhone,
+        new Date().toISOString(),
+      ],
+    });
 
-  const item = getFeedbackById(db, Number(info.lastInsertRowid));
-  if (!item) throw new Error("Failed to load created feedback");
-  return { item, duplicate: false };
+    const item = await getFeedbackById(
+      transaction,
+      Number(info.lastInsertRowid),
+    );
+    if (!item) throw new Error("Failed to load created feedback");
+    await transaction.commit();
+    return { item, duplicate: false };
+  } finally {
+    transaction.close();
+  }
 }
 
 export class FeedbackValidationError extends Error {}
 
-export function getPublicBranches(
-  db: Database.Database,
-): { id: number; code: string; nameAr: string; nameEn: string }[] {
-  return db
-    .prepare(
+export async function getPublicBranches(
+  db: Client,
+): Promise<{ id: number; code: string; nameAr: string; nameEn: string }[]> {
+  return queryAll(
+    db,
       "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE is_active = 1 ORDER BY id ASC",
-    )
-    .all() as { id: number; code: string; nameAr: string; nameEn: string }[];
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -343,38 +366,38 @@ export interface BranchWithStats {
   spark: number[];
 }
 
-export function listBranchesWithStats(
-  db: Database.Database,
-): BranchWithStats[] {
-  const branches = db
-    .prepare("SELECT * FROM branches ORDER BY id ASC")
-    .all() as Record<string, unknown>[];
-  const agg = db
-    .prepare(
-      `SELECT branch_id AS branchId, COUNT(*) AS count, AVG(overall) AS avg,
-              SUM(CASE WHEN overall >= 4 THEN 1 ELSE 0 END) AS positive
-       FROM feedback GROUP BY branch_id`,
-    )
-    .all() as {
+export async function listBranchesWithStats(
+  db: Client,
+): Promise<BranchWithStats[]> {
+  const branches = await queryAll<Record<string, unknown>>(
+    db,
+    "SELECT * FROM branches ORDER BY id ASC",
+  );
+  const agg = await queryAll<{
     branchId: number;
     count: number;
     avg: number;
     positive: number;
-  }[];
+  }>(
+    db,
+      `SELECT branch_id AS branchId, COUNT(*) AS count, AVG(overall) AS avg,
+              SUM(CASE WHEN overall >= 4 THEN 1 ELSE 0 END) AS positive
+       FROM feedback GROUP BY branch_id`,
+  );
   const aggMap = new Map(agg.map((a) => [a.branchId, a]));
 
   const today = todayKey();
   const d30 = addDays(today, -29);
   const d13 = addDays(today, -13);
-  const recent = db
-    .prepare(
-      "SELECT branch_id AS branchId, overall, created_at AS createdAt FROM feedback WHERE created_at >= ? ORDER BY created_at ASC",
-    )
-    .all(startOfDay(d13).toISOString()) as {
+  const recent = await queryAll<{
     branchId: number;
     overall: number;
     createdAt: string;
-  }[];
+  }>(
+    db,
+      "SELECT branch_id AS branchId, overall, created_at AS createdAt FROM feedback WHERE created_at >= ? ORDER BY created_at ASC",
+    [startOfDay(d13).toISOString()],
+  );
 
   const recentMap = new Map<
     number,

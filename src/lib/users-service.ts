@@ -1,4 +1,5 @@
-import { getDb } from "./db";
+import type { Client } from "@libsql/client";
+import { getDb, queryAll } from "./db";
 import type { Role, TeamMember } from "./types";
 export const runtime = "nodejs";
 export interface UserRow {
@@ -23,11 +24,11 @@ export function mapUser(r: UserRow): TeamMember {
   };
 }
 
-export function listUsers(db = getDb()): TeamMember[] {
-  const rows = db
-    .prepare(
-      "SELECT id, name, email, role, is_active AS isActive, created_at AS createdAt, last_login AS lastLogin FROM users ORDER BY id ASC",
-    )
-    .all() as UserRow[];
+export async function listUsers(db?: Client): Promise<TeamMember[]> {
+  const client = db ?? (await getDb());
+  const rows = await queryAll<UserRow>(
+    client,
+    "SELECT id, name, email, role, is_active AS isActive, created_at AS createdAt, last_login AS lastLogin FROM users ORDER BY id ASC",
+  );
   return rows.map(mapUser);
 }

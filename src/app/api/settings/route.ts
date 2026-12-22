@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     await requireUser();
-    return NextResponse.json({ settings: getKioskSettings(getDb()) });
+    const db = await getDb();
+    return NextResponse.json({ settings: await getKioskSettings(db) });
   } catch (err) {
     return errorResponse(err);
   }
@@ -24,9 +25,9 @@ export async function PATCH(req: Request) {
   try {
     await requireUser(['admin', 'manager']);
     const body = await parseBody(req, schema);
-    const db = getDb();
-    saveKioskSettings(db, body);
-    return NextResponse.json({ settings: getKioskSettings(db) });
+    const db = await getDb();
+    await saveKioskSettings(db, body);
+    return NextResponse.json({ settings: await getKioskSettings(db) });
   } catch (err) {
     return errorResponse(err);
   }

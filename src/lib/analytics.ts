@@ -1,5 +1,5 @@
-import type Database from "better-sqlite3";
-import { getDb } from "./db";
+import type { Client } from "@libsql/client";
+import { getDb, queryAll, queryOne } from "./db";
 import {
   addDays,
   dateKey,
@@ -66,26 +66,26 @@ function deltaPct(value: number, prev: number): number | null {
   return r1(((value - prev) / prev) * 100);
 }
 
-function fetchRows(
-  db: Database.Database,
+async function fetchRows(
+  db: Client,
   fromIso: string,
   toIso: string,
   branchId?: number | null,
-): FeedbackRow[] {
+): Promise<FeedbackRow[]> {
   if (branchId) {
-    return db
-      .prepare(
+    return queryAll<FeedbackRow>(
+      db,
         `SELECT id, branch_id, overall, speed, staff, availability, cleanliness, comment, tags, status, source, created_at
          FROM feedback WHERE created_at >= ? AND created_at <= ? AND branch_id = ? ORDER BY created_at ASC`,
-      )
-      .all(fromIso, toIso, branchId) as FeedbackRow[];
+      [fromIso, toIso, branchId],
+    );
   }
-  return db
-    .prepare(
+  return queryAll<FeedbackRow>(
+    db,
       `SELECT id, branch_id, overall, speed, staff, availability, cleanliness, comment, tags, status, source, created_at
        FROM feedback WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC`,
-    )
-    .all(fromIso, toIso) as FeedbackRow[];
+    [fromIso, toIso],
+  );
 }
 
 function slotOfHour(h: number): "morning" | "afternoon" | "evening" {
@@ -103,45 +103,62 @@ export function resolveRangeMeta(
   return { ...r, value: r.value };
 }
 
-export function computeAnalytics(
-  db: Database.Database,
+export async function computeAnalytics(
+  db: Client,
   opts: {
     range?: string | null;
     from?: string | null;
     to?: string | null;
     branchId?: number | null;
   },
-): AnalyticsData {
+): Promise<AnalyticsData> {
   const range = resolveRange(opts.range, opts.from, opts.to);
   const branchId = opts.branchId && opts.branchId > 0 ? opts.branchId : null;
 
-  const rows = fetchRows(
+  const [rows, prevRows, todayRows, yesterdayRows, allBranches] =
+    await Promise.all([
+      fetchRows(
     db,
     startOfDay(range.from).toISOString(),
     endOfDay(range.to).toISOString(),
     branchId,
-  );
-  const prevRows = fetchRows(
+      ),
+      fetchRows(
     db,
     startOfDay(range.prevFrom).toISOString(),
     endOfDay(range.prevTo).toISOString(),
     branchId,
-  );
+      ),
+      fetchRows(
+        db,
+        startOfDay(todayKey()).toISOString(),
+        endOfDay(todayKey()).toISOString(),
+        branchId,
+      ),
+      fetchRows(
+        db,
+        startOfDay(addDays(todayKey(), -1)).toISOString(),
+        endOfDay(addDays(todayKey(), -1)).toISOString(),
+        branchId,
+      ),
+      queryAll<{
+        id: number;
+        code: string;
+        nameAr: string;
+        nameEn: string;
+        cityAr: string;
+        cityEn: string;
+        isActive: number;
+        createdAt: string;
+      }>(
+        db,
+        `SELECT id, code, name_ar AS nameAr, name_en AS nameEn, city_ar AS cityAr, city_en AS cityEn, is_active AS isActive, created_at AS createdAt
+         FROM branches ORDER BY id ASC`,
+      ),
+    ]);
 
   const today = todayKey();
-  const todayRows = fetchRows(
-    db,
-    startOfDay(today).toISOString(),
-    endOfDay(today).toISOString(),
-    branchId,
-  );
   const yesterday = addDays(today, -1);
-  const yesterdayRows = fetchRows(
-    db,
-    startOfDay(yesterday).toISOString(),
-    endOfDay(yesterday).toISOString(),
-    branchId,
-  );
 
   // ---------- KPIs ----------
   const total = rows.length;
@@ -157,22 +174,6 @@ export function computeAnalytics(
     : null;
   const positivePct = total ? (positiveCount / total) * 100 : 0;
   const negativePct = total ? (negativeCount / total) * 100 : 0;
-
-  const allBranches = db
-    .prepare(
-      `SELECT id, code, name_ar AS nameAr, name_en AS nameEn, city_ar AS cityAr, city_en AS cityEn, is_active AS isActive, created_at AS createdAt
-       FROM branches ORDER BY id ASC`,
-    )
-    .all() as {
-    id: number;
-    code: string;
-    nameAr: string;
-    nameEn: string;
-    cityAr: string;
-    cityEn: string;
-    isActive: number;
-    createdAt: string;
-  }[];
 
   const fromIso = startOfDay(range.from).toISOString();
   const toIso = endOfDay(range.to).toISOString();
@@ -303,7 +304,7 @@ export function computeAnalytics(
     );
   }
   const monthlyFromIso = startOfDay(monthKeys[0] + "-01").toISOString();
-  const monthlyRows = fetchRows(
+  const monthlyRows = await fetchRows(
     db,
     monthlyFromIso,
     endOfDay(today).toISOString(),
@@ -421,13 +422,12 @@ export const DEFAULT_SETTINGS: KioskSettings = {
   thankYouSeconds: 8,
 };
 
-export function getKioskSettings(
-  db: Database.Database = getDb(),
-): KioskSettings {
-  const rows = db.prepare("SELECT key, value FROM settings").all() as {
-    key: string;
-    value: string;
-  }[];
+export async function getKioskSettings(db?: Client): Promise<KioskSettings> {
+  const client = db ?? (await getDb());
+  const rows = await queryAll<{ key: string; value: string }>(
+    client,
+    "SELECT key, value FROM settings",
+  );
   const map = new Map(rows.map((r) => [r.key, r.value]));
   const clampNum = (
     v: string | undefined,
@@ -456,39 +456,51 @@ export function getKioskSettings(
   };
 }
 
-export function saveKioskSettings(
-  db: Database.Database,
+export async function saveKioskSettings(
+  db: Client,
   settings: KioskSettings,
-): void {
-  const stmt = db.prepare(
-    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+): Promise<void> {
+  const sql =
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+  await db.batch(
+    [
+      {
+        sql,
+        args: ["kiosk_inactivity_seconds", String(settings.inactivitySeconds)],
+      },
+      {
+        sql,
+        args: ["kiosk_thankyou_seconds", String(settings.thankYouSeconds)],
+      },
+    ],
+    "write",
   );
-  stmt.run("kiosk_inactivity_seconds", String(settings.inactivitySeconds));
-  stmt.run("kiosk_thankyou_seconds", String(settings.thankYouSeconds));
 }
 
 // ---------------------------------------------------------------------------
 // Public stats (login screen)
 // ---------------------------------------------------------------------------
 
-export function getPublicStats(db: Database.Database = getDb()): {
+export async function getPublicStats(db?: Client): Promise<{
   total: number;
   avg: number;
   activeBranches: number;
-} {
-  const row = db
-    .prepare("SELECT COUNT(*) AS total, AVG(overall) AS avg FROM feedback")
-    .get() as {
-    total: number;
-    avg: number | null;
-  };
-  const b = db
-    .prepare("SELECT COUNT(*) AS c FROM branches WHERE is_active = 1")
-    .get() as { c: number };
+}> {
+  const client = db ?? (await getDb());
+  const [row, b] = await Promise.all([
+    queryOne<{ total: number; avg: number | null }>(
+      client,
+      "SELECT COUNT(*) AS total, AVG(overall) AS avg FROM feedback",
+    ),
+    queryOne<{ c: number }>(
+      client,
+      "SELECT COUNT(*) AS c FROM branches WHERE is_active = 1",
+    ),
+  ]);
   return {
-    total: row.total,
-    avg: row.avg ? r2(row.avg) : 0,
-    activeBranches: b.c,
+    total: row?.total ?? 0,
+    avg: row?.avg ? r2(row.avg) : 0,
+    activeBranches: b?.c ?? 0,
   };
 }
 
@@ -496,30 +508,33 @@ export function getPublicStats(db: Database.Database = getDb()): {
 // Report summary
 // ---------------------------------------------------------------------------
 
-export function computeReportSummary(
-  db: Database.Database,
+export async function computeReportSummary(
+  db: Client,
   opts: { from: string; to: string; branchId?: number | null },
-): ReportSummary {
+): Promise<ReportSummary> {
   const range = resolveRange("custom", opts.from, opts.to);
   const branchId = opts.branchId && opts.branchId > 0 ? opts.branchId : null;
   const fromIso = startOfDay(range.from).toISOString();
   const toIso = endOfDay(range.to).toISOString();
 
-  const rows = fetchRows(db, fromIso, toIso, branchId);
-  const branchRows = db
-    .prepare(
+  const rows = await fetchRows(db, fromIso, toIso, branchId);
+  const branchRows = await queryOne<{
+    id: number;
+    code: string;
+    nameAr: string;
+    nameEn: string;
+  }>(
+    db,
       "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE id = ?",
-    )
-    .get(branchId) as
-    | { id: number; code: string; nameAr: string; nameEn: string }
-    | undefined;
+    [branchId],
+  );
   const total = rows.length;
   const avg = mean(rows.map((r) => r.overall));
 
   // previous period (same length, immediately before `from`)
   const prevTo = addDays(range.from, -1);
   const prevFrom = addDays(prevTo, -(range.days - 1));
-  const prevRows = fetchRows(
+  const prevRows = await fetchRows(
     db,
     startOfDay(prevFrom).toISOString(),
     endOfDay(prevTo).toISOString(),
@@ -537,19 +552,18 @@ export function computeReportSummary(
   }));
 
   // Branches: all branches when no filter, otherwise only the selected branch
-  const branchList = (
+  const branchList = await queryAll<{
+    id: number;
+    code: string;
+    nameAr: string;
+    nameEn: string;
+  }>(
+    db,
     branchId
-      ? db
-          .prepare(
-            "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE id = ?",
-          )
-          .all(branchId)
-      : db
-          .prepare(
-            "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches ORDER BY id ASC",
-          )
-          .all()
-  ) as { id: number; code: string; nameAr: string; nameEn: string }[];
+      ? "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches WHERE id = ?"
+      : "SELECT id, code, name_ar AS nameAr, name_en AS nameEn FROM branches ORDER BY id ASC",
+    branchId ? [branchId] : [],
+  );
 
   const branches = branchList
     .map((b) => {
@@ -585,11 +599,15 @@ export function computeReportSummary(
     .map(([tag, count]) => ({ tag, count }))
     .sort((a, b) => b.count - a.count);
 
-  const branchJoin = db
-    .prepare(
+  const branchJoin = await queryAll<{
+    id: number;
+    nameAr: string;
+    nameEn: string;
+    code: string;
+  }>(
+    db,
       "SELECT id, name_ar AS nameAr, name_en AS nameEn, code FROM branches",
-    )
-    .all() as { id: number; nameAr: string; nameEn: string; code: string }[];
+  );
   const branchMap = new Map(branchJoin.map((b) => [b.id, b]));
 
   const commentRows = rows

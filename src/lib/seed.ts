@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3';
+import type { Client, InStatement } from '@libsql/client';
 import { hashPassword } from './password';
 import { addDays, cairoInstant, dateKey, diffDays, startOfDay, todayKey } from './dates';
 import type { TagKey } from './types';
@@ -232,7 +232,7 @@ function weightedPick<T>(rand: () => number, items: [T, number][]): T {
   return items[items.length - 1][0];
 }
 
-export function seedDatabase(db: Database.Database): void {
+export async function seedDatabase(db: Client): Promise<void> {
   const rand = mulberry32(20260214);
   const normal = () => {
     // Box–Muller
@@ -246,40 +246,51 @@ export function seedDatabase(db: Database.Database): void {
   const today = todayKey(now);
   const nowIso = now.toISOString();
 
-  const insertUser = db.prepare(
-    'INSERT INTO users (name, email, password_hash, role, is_active, last_login, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
-  );
   const demoHash = hashPassword('Sana@2026');
   const monthAgo = new Date(nowMs - 62 * DAY).toISOString();
-  insertUser.run('د. كريم فؤاد', 'admin@sana-pharmacy.com', demoHash, 'admin', new Date(nowMs - 2 * 3_600_000).toISOString(), monthAgo);
-  insertUser.run('منى عبد الرحمن', 'manager@sana-pharmacy.com', demoHash, 'manager', new Date(nowMs - 26 * 3_600_000).toISOString(), monthAgo);
-  insertUser.run('يوسف الشريف', 'viewer@sana-pharmacy.com', demoHash, 'viewer', null, monthAgo);
-
-  const insertBranch = db.prepare(
-    `INSERT INTO branches (code, name_ar, name_en, city_ar, city_en, address_ar, address_en, phone, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+  await db.batch(
+    [
+      {
+        sql: 'INSERT INTO users (name, email, password_hash, role, is_active, last_login, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
+        args: ['د. كريم فؤاد', 'admin@sana-pharmacy.com', demoHash, 'admin', new Date(nowMs - 2 * 3_600_000).toISOString(), monthAgo],
+      },
+      {
+        sql: 'INSERT INTO users (name, email, password_hash, role, is_active, last_login, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
+        args: ['منى عبد الرحمن', 'manager@sana-pharmacy.com', demoHash, 'manager', new Date(nowMs - 26 * 3_600_000).toISOString(), monthAgo],
+      },
+      {
+        sql: 'INSERT INTO users (name, email, password_hash, role, is_active, last_login, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
+        args: ['يوسف الشريف', 'viewer@sana-pharmacy.com', demoHash, 'viewer', null, monthAgo],
+      },
+    ],
+    'write',
   );
-  const insertFeedback = db.prepare(
-    `INSERT INTO feedback (branch_id, overall, speed, staff, availability, cleanliness, comment, tags, status, source, session_token, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'kiosk', NULL, ?)`,
-  );
 
-  BRANCHES.forEach((b, idx) => {
+  const insertBranch = `INSERT INTO branches (code, name_ar, name_en, city_ar, city_en, address_ar, address_en, phone, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`;
+  const insertFeedback = `INSERT INTO feedback (branch_id, overall, speed, staff, availability, cleanliness, comment, tags, status, source, session_token, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'kiosk', NULL, ?)`;
+
+  for (const [idx, b] of BRANCHES.entries()) {
     const created = new Date(nowMs - b.openedDaysAgo * DAY).toISOString();
-    const info = insertBranch.run(
-      b.code,
-      b.nameAr,
-      b.nameEn,
-      b.cityAr,
-      b.cityEn,
-      b.addressAr,
-      b.addressEn,
-      b.phone,
-      created,
-      created,
-    );
+    const info = await db.execute({
+      sql: insertBranch,
+      args: [
+        b.code,
+        b.nameAr,
+        b.nameEn,
+        b.cityAr,
+        b.cityEn,
+        b.addressAr,
+        b.addressEn,
+        b.phone,
+        created,
+        created,
+      ],
+    });
     const branchId = Number(info.lastInsertRowid);
     const startKey = addDays(today, -Math.min(180, b.openedDaysAgo));
+    const feedbackStatements: InStatement[] = [];
 
     for (let day = startKey; day <= today; day = addDays(day, 1)) {
       const daysAgo = diffDays(day, today);
@@ -359,32 +370,50 @@ export function seedDatabase(db: Database.Database): void {
           ] as [string, number][]);
         }
 
-        insertFeedback.run(
-          branchId,
-          overall,
-          speed,
-          staff,
-          availability,
-          cleanliness,
-          comment,
-          JSON.stringify(tags),
-          status,
-          createdAt,
-        );
+        feedbackStatements.push({
+          sql: insertFeedback,
+          args: [
+            branchId,
+            overall,
+            speed,
+            staff,
+            availability,
+            cleanliness,
+            comment,
+            JSON.stringify(tags),
+            status,
+            createdAt,
+          ],
+        });
+        if (feedbackStatements.length >= 250) {
+          await db.batch(feedbackStatements, 'write');
+          feedbackStatements.length = 0;
+        }
       }
     }
+    if (feedbackStatements.length) await db.batch(feedbackStatements, 'write');
     void idx;
-  });
+  }
 
-  const upsertSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
-  upsertSetting.run('kiosk_inactivity_seconds', '45');
-  upsertSetting.run('kiosk_thankyou_seconds', '8');
+  await db.batch(
+    [
+      {
+        sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        args: ['kiosk_inactivity_seconds', '45'],
+      },
+      {
+        sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        args: ['kiosk_thankyou_seconds', '8'],
+      },
+    ],
+    'write',
+  );
 }
 
 /** Used by the reset script. */
-export function isDbEmpty(db: Database.Database): boolean {
-  const c = (db.prepare('SELECT COUNT(*) AS c FROM branches').get() as { c: number }).c;
-  return c === 0;
+export async function isDbEmpty(db: Client): Promise<boolean> {
+  const result = await db.execute('SELECT COUNT(*) AS c FROM branches');
+  return Number(result.rows[0]?.c ?? 0) === 0;
 }
 
 export { startOfDay, dateKey };

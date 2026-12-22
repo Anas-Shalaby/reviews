@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
-import { getDb } from "./db";
+import {
+  DatabaseNotConfiguredError,
+  DatabaseNotMigratedError,
+  getDb,
+  queryOne,
+} from "./db";
 import { deleteSession, findSession, insertSession } from "./session-store";
 import type { Role, SessionUser } from "./types";
 export const runtime = "nodejs";
@@ -43,20 +48,19 @@ export async function getUserByToken(
   const session = await findSession(sha256(token));
   if (!session) return null;
 
-  const row = getDb()
-    .prepare(
-      `SELECT id, name, email, role, is_active AS isActive
-       FROM users WHERE id = ?`,
-    )
-    .get(session.userId) as
-    | {
-        id: number;
-        name: string;
-        email: string;
-        role: Role;
-        isActive: number;
-      }
-    | undefined;
+  const db = await getDb();
+  const row = await queryOne<{
+    id: number;
+    name: string;
+    email: string;
+    role: Role;
+    isActive: number;
+  }>(
+    db,
+    `SELECT id, name, email, role, is_active AS isActive
+     FROM users WHERE id = ?`,
+    [session.userId],
+  );
   if (!row?.isActive) return null;
   return { id: row.id, name: row.name, email: row.email, role: row.role };
 }
@@ -64,7 +68,17 @@ export async function getUserByToken(
 /** For server components / route handlers. */
 export async function getCurrentUser(): Promise<SessionUser | null> {
   const token = cookies().get(SESSION_COOKIE)?.value;
-  return getUserByToken(token);
+  try {
+    return await getUserByToken(token);
+  } catch (error) {
+    if (
+      error instanceof DatabaseNotConfiguredError ||
+      error instanceof DatabaseNotMigratedError
+    ) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export function setSessionCookie(

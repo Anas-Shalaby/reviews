@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { createClient, type Client, type InArgs } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
 import { seedDatabase } from "./seed";
@@ -72,14 +72,56 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `;
 
-/**
- * Additive migrations for databases created before newer feedback columns existed.
- * Safe to run on every start (idempotent).
- */
-function ensureFeedbackColumns(db: DB) {
-  const cols = new Set(
-    (db.prepare("PRAGMA table_info(feedback)").all() as { name: string }[]).map(
-      (c) => c.name,
+export class DatabaseNotConfiguredError extends Error {
+  constructor() {
+    super("TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must be configured on Vercel.");
+    this.name = "DatabaseNotConfiguredError";
+  }
+}
+
+export class DatabaseNotMigratedError extends Error {
+  constructor() {
+    super("The shared database has no application data. Run the Turso import script.");
+    this.name = "DatabaseNotMigratedError";
+  }
+}
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __sanaDbClient: Client | undefined;
+  // eslint-disable-next-line no-var
+  var __sanaDbSchemaReady: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var __sanaDbReady: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var __sanaDbRemote: boolean | undefined;
+}
+
+function createDbClient(): Client {
+  const url = process.env.TURSO_DATABASE_URL;
+  const authToken = process.env.TURSO_AUTH_TOKEN;
+
+  if (url || authToken) {
+    if (!url || !authToken) throw new DatabaseNotConfiguredError();
+    globalThis.__sanaDbRemote = true;
+    return createClient({ url, authToken, intMode: "number" });
+  }
+
+  if (process.env.VERCEL === "1") throw new DatabaseNotConfiguredError();
+
+  const dir = process.env.SANA_DATA_DIR || path.join(process.cwd(), "data");
+  fs.mkdirSync(dir, { recursive: true });
+  globalThis.__sanaDbRemote = false;
+  return createClient({
+    url: `file:${path.join(dir, "sana.db")}`,
+    intMode: "number",
+  });
+}
+
+async function ensureFeedbackColumns(db: Client): Promise<void> {
+  const columns = new Set(
+    (await queryAll<{ name: string }>(db, "PRAGMA table_info(feedback)")).map(
+      (column) => column.name,
     ),
   );
   const additions: [string, string][] = [
@@ -90,45 +132,68 @@ function ensureFeedbackColumns(db: DB) {
     ["action_by", "TEXT"],
   ];
   for (const [name, type] of additions) {
-    if (!cols.has(name))
-      db.exec(`ALTER TABLE feedback ADD COLUMN ${name} ${type}`);
+    if (!columns.has(name)) {
+      await db.execute(`ALTER TABLE feedback ADD COLUMN ${name} ${type}`);
+    }
   }
 }
 
-type DB = Database.Database;
+export async function getDbClient(): Promise<Client> {
+  globalThis.__sanaDbClient ??= createDbClient();
+  const db = globalThis.__sanaDbClient;
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __sanaDb: DB | undefined;
-}
+  globalThis.__sanaDbSchemaReady ??= (async () => {
+    await db.executeMultiple(SCHEMA);
+    await ensureFeedbackColumns(db);
+  })();
 
-export function getDb(): DB {
-  if (globalThis.__sanaDb) return globalThis.__sanaDb;
-
-  const dir = process.env.SANA_DATA_DIR || "/tmp/sana-data";
-
-  fs.mkdirSync(dir, { recursive: true });
-
-  const file = path.join(dir, "HMR.db");
-
-  const db = new Database(file);
-
-  db.pragma("journal_mode = DELETE");
-  db.pragma("foreign_keys = ON");
-  db.pragma("synchronous = NORMAL");
-
-  db.exec(SCHEMA);
-  ensureFeedbackColumns(db);
-
-  const branchCount = (
-    db.prepare("SELECT COUNT(*) AS c FROM branches").get() as { c: number }
-  ).c;
-
-  if (branchCount === 0) {
-    const run = db.transaction(() => seedDatabase(db));
-    run();
+  try {
+    await globalThis.__sanaDbSchemaReady;
+  } catch (error) {
+    globalThis.__sanaDbSchemaReady = undefined;
+    throw error;
   }
 
-  globalThis.__sanaDb = db;
   return db;
+}
+
+export async function getDb(): Promise<Client> {
+  const db = await getDbClient();
+
+  globalThis.__sanaDbReady ??= (async () => {
+    const row = await queryOne<{ count: number }>(
+      db,
+      "SELECT COUNT(*) AS count FROM branches",
+    );
+    if (row?.count) return;
+
+    if (globalThis.__sanaDbRemote) throw new DatabaseNotMigratedError();
+    await seedDatabase(db);
+  })();
+
+  try {
+    await globalThis.__sanaDbReady;
+  } catch (error) {
+    globalThis.__sanaDbReady = undefined;
+    throw error;
+  }
+
+  return db;
+}
+
+export async function queryAll<T>(
+  db: Pick<Client, "execute">,
+  sql: string,
+  args: InArgs = [],
+): Promise<T[]> {
+  const result = await db.execute({ sql, args });
+  return result.rows as T[];
+}
+
+export async function queryOne<T>(
+  db: Pick<Client, "execute">,
+  sql: string,
+  args: InArgs = [],
+): Promise<T | undefined> {
+  return (await queryAll<T>(db, sql, args))[0];
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, queryAll } from '@/lib/db';
 import { errorResponse, intParam, requireUser } from '@/lib/api';
 import { computeReportSummary } from '@/lib/analytics';
 import { endOfDay, resolveRange, startOfDay } from '@/lib/dates';
@@ -16,8 +16,8 @@ export async function GET(req: Request) {
     const sp = new URL(req.url).searchParams;
     const range = resolveRange('custom', sp.get('from'), sp.get('to'));
     const branchId = intParam(sp.get('branchId'));
-    const db = getDb();
-    const summary = computeReportSummary(db, {
+    const db = await getDb();
+    const summary = await computeReportSummary(db, {
       from: range.from,
       to: range.to,
       branchId,
@@ -26,21 +26,21 @@ export async function GET(req: Request) {
     let payload: ReportSummary = summary;
     if (sp.get('type') === 'detailed') {
       const where = ['f.created_at >= ?', 'f.created_at <= ?'];
-      const args: unknown[] = [startOfDay(range.from).toISOString(), endOfDay(range.to).toISOString()];
+      const args: (string | number)[] = [startOfDay(range.from).toISOString(), endOfDay(range.to).toISOString()];
       if (branchId && branchId > 0) {
         where.push('f.branch_id = ?');
         args.push(branchId);
       }
-      const rows = db
-        .prepare(
+      const rows = await queryAll<FeedbackRowParam>(
+        db,
           `SELECT f.id, f.branch_id, f.overall, f.speed, f.staff, f.availability, f.cleanliness, f.comment, f.tags, f.status, f.created_at,
                   b.name_ar AS branchNameAr, b.name_en AS branchNameEn, b.code AS branchCode
            FROM feedback f JOIN branches b ON b.id = f.branch_id
            WHERE ${where.join(' AND ')}
            ORDER BY f.created_at DESC, f.id DESC
            LIMIT 200`,
-        )
-        .all(...args) as FeedbackRowParam[];
+        args,
+      );
       payload = { ...summary, records: rows.map(mapFeedbackRow) };
     }
 
