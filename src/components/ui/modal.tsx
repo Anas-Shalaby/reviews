@@ -105,7 +105,12 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
   return createPortal(
     <AnimatePresence>
       {open ? (
-        <div className="fixed inset-0 z-[400] flex items-end justify-center overflow-y-auto sm:items-center sm:p-6">
+        <motion.div
+          initial={false}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.25 } }}
+          className="fixed inset-0 z-[400] flex items-end justify-center overflow-y-auto sm:items-center sm:p-6"
+        >
           <motion.div
             variants={backdropVariants}
             initial="hidden"
@@ -171,7 +176,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
               </div>
             ) : null}
           </motion.div>
-        </div>
+        </motion.div>
       ) : null}
     </AnimatePresence>,
     document.body,
