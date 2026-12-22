@@ -1,7 +1,7 @@
-import Database from 'better-sqlite3';
-import fs from 'node:fs';
-import path from 'node:path';
-import { seedDatabase } from './seed';
+import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import { seedDatabase } from "./seed";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS branches (
@@ -78,17 +78,20 @@ CREATE TABLE IF NOT EXISTS settings (
  */
 function ensureFeedbackColumns(db: DB) {
   const cols = new Set(
-    (db.prepare('PRAGMA table_info(feedback)').all() as { name: string }[]).map((c) => c.name),
+    (db.prepare("PRAGMA table_info(feedback)").all() as { name: string }[]).map(
+      (c) => c.name,
+    ),
   );
   const additions: [string, string][] = [
-    ['customer_name', 'TEXT'],
-    ['customer_phone', 'TEXT'],
-    ['action_taken', 'TEXT'],
-    ['action_at', 'TEXT'],
-    ['action_by', 'TEXT'],
+    ["customer_name", "TEXT"],
+    ["customer_phone", "TEXT"],
+    ["action_taken", "TEXT"],
+    ["action_at", "TEXT"],
+    ["action_by", "TEXT"],
   ];
   for (const [name, type] of additions) {
-    if (!cols.has(name)) db.exec(`ALTER TABLE feedback ADD COLUMN ${name} ${type}`);
+    if (!cols.has(name))
+      db.exec(`ALTER TABLE feedback ADD COLUMN ${name} ${type}`);
   }
 }
 
@@ -102,18 +105,25 @@ declare global {
 export function getDb(): DB {
   if (globalThis.__sanaDb) return globalThis.__sanaDb;
 
-  const dir = process.env.SANA_DATA_DIR || path.join(process.cwd(), 'data');
+  const dir = process.env.SANA_DATA_DIR || "/tmp/hmr-data";
+
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'sana.db');
+
+  const file = path.join(dir, "HMR.db");
 
   const db = new Database(file);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('synchronous = NORMAL');
+
+  db.pragma("journal_mode = DELETE");
+  db.pragma("foreign_keys = ON");
+  db.pragma("synchronous = NORMAL");
+
   db.exec(SCHEMA);
   ensureFeedbackColumns(db);
 
-  const branchCount = (db.prepare('SELECT COUNT(*) AS c FROM branches').get() as { c: number }).c;
+  const branchCount = (
+    db.prepare("SELECT COUNT(*) AS c FROM branches").get() as { c: number }
+  ).c;
+
   if (branchCount === 0) {
     const run = db.transaction(() => seedDatabase(db));
     run();
