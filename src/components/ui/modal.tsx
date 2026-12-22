@@ -1,0 +1,158 @@
+'use client';
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { X } from 'lucide-react';
+import { useI18n } from '@/components/providers/i18n-provider';
+import { backdropVariants, modalVariants } from '@/lib/motion';
+import { cn } from '@/lib/utils';
+
+const SIZES = {
+  sm: 'sm:max-w-[440px]',
+  md: 'sm:max-w-[560px]',
+  lg: 'sm:max-w-[720px]',
+  xl: 'sm:max-w-[920px]',
+};
+
+export interface ModalProps {
+  open: boolean;
+  onClose: () => void;
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  icon?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  size?: keyof typeof SIZES;
+  bodyClassName?: string;
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function Modal({ open, onClose, title, subtitle, icon, children, footer, size = 'md', bodyClassName }: ModalProps) {
+  const { t } = useI18n();
+  const [mounted, setMounted] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 9)}`);
+
+  useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = setTimeout(() => panelRef.current?.focus({ preventScroll: true }), 60);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+          (el) => el.offsetParent !== null,
+        );
+        if (!nodes.length) {
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || active === panelRef.current)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open, onClose]);
+
+  if (!mounted) return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {open ? (
+        <div className="fixed inset-0 z-[400] flex items-end justify-center overflow-y-auto sm:items-center sm:p-6">
+          <motion.div
+            variants={backdropVariants}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            onClick={onClose}
+            className="fixed inset-0 bg-brand-950/50 backdrop-blur-md"
+            aria-hidden
+          />
+          <motion.div
+            ref={panelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={title ? titleId.current : undefined}
+            variants={modalVariants}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            className={cn(
+              'relative z-10 my-auto flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-[28px] border border-line bg-surface shadow-float outline-none sm:rounded-[28px]',
+              SIZES[size],
+            )}
+          >
+            {title ? (
+              <div className="flex items-start gap-3.5 px-6 pb-4 pt-6 sm:px-7">
+                {icon ? (
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
+                    {icon}
+                  </span>
+                ) : null}
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <h2 id={titleId.current} className="text-[18px] font-bold leading-7 text-ink">
+                    {title}
+                  </h2>
+                  {subtitle ? <p className="mt-0.5 text-[13px] leading-relaxed text-ink-muted">{subtitle}</p> : null}
+                </div>
+                <button
+                  type="button"
+                  aria-label={t.common.close}
+                  onClick={onClose}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-ink-faint transition-colors hover:bg-ink/5 hover:text-ink"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                aria-label={t.common.close}
+                onClick={onClose}
+                className="absolute end-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-xl bg-surface/80 text-ink-faint backdrop-blur transition-colors hover:bg-ink/5 hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            )}
+            <div className={cn('scrollbar-thin min-h-0 flex-1 overflow-y-auto px-6 pb-6 sm:px-7', bodyClassName)}>
+              {children}
+            </div>
+            {footer ? (
+              <div className="flex flex-col-reverse gap-2.5 border-t border-line/70 bg-canvas/70 px-6 py-4 sm:flex-row sm:justify-end sm:px-7">
+                {footer}
+              </div>
+            ) : null}
+          </motion.div>
+        </div>
+      ) : null}
+    </AnimatePresence>,
+    document.body,
+  );
+}
